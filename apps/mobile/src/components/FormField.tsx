@@ -1,0 +1,15 @@
+import { StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
+import { usePalette } from "../ui/theme";
+
+export function FormField({ label, ...props }: { label: string } & TextInputProps) {
+  const colors = usePalette();
+  return <View style={styles.wrap}>
+    <Text style={[styles.label, { color: colors.secondary }]}>{label}</Text>
+    <TextInput {...props} placeholderTextColor={colors.tertiary} selectionColor={colors.accent} style={[styles.input, { color: colors.ink, backgroundColor: colors.surface, borderColor: colors.line }, props.style]} />
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  wrap: { gap: 8 }, label: { fontSize: 13, fontWeight: "600", letterSpacing: 0.1, paddingLeft: 4 },
+  input: { minHeight: 54, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, paddingVertical: 12, fontSize: 17 },
+});

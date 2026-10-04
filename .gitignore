@@ -1,0 +1,14 @@
+node_modules/
+.expo/
+dist/
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
+*.p8
+*.p12
+*.mobileprovision
+*.pem
+*.key
+credentials.json
