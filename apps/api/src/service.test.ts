@@ -7,6 +7,7 @@ import test from "node:test";
 const directory = mkdtempSync(join(tmpdir(), "shoppy-test-"));
 process.env.DATABASE_PATH = join(directory, "test.sqlite");
 const service = await import("./service.js");
+const { subscribeToChanges } = await import("./events.js");
 const { sqlite } = await import("./db.js");
 sqlite.exec("CREATE TABLE IF NOT EXISTS user (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL)");
 
@@ -87,6 +88,35 @@ test("invitations can be declined or revoked and members can leave", () => {
   service.leaveList("member-c", list.id);
   assert.throws(() => service.getShoppingList("member-c", list.id), service.NotFoundError);
   assert.throws(() => service.leaveList("owner-a", list.id), service.ConflictError);
+});
+
+test("live changes reach collaborators but stop after access is removed", () => {
+  sqlite.prepare("INSERT INTO user (id, name, email) VALUES (?, ?, ?)").run("live-owner", "Owner", "live-owner@example.test");
+  sqlite.prepare("INSERT INTO user (id, name, email) VALUES (?, ?, ?)").run("live-member", "Member", "live-member@example.test");
+  const ownerEvents: Array<{ listId?: string }> = [];
+  const memberEvents: Array<{ listId?: string }> = [];
+  const strangerEvents: Array<{ listId?: string }> = [];
+  const stopOwner = subscribeToChanges("live-owner", (event) => ownerEvents.push(event));
+  const stopMember = subscribeToChanges("live-member", (event) => memberEvents.push(event));
+  const stopStranger = subscribeToChanges("live-stranger", (event) => strangerEvents.push(event));
+  try {
+    const list = service.createShoppingList("live-owner", { name: "Live list" });
+    const invitation = service.inviteToList("live-owner", list.id, { email: "live-member@example.test" });
+    assert.equal(memberEvents.at(-1)?.listId, list.id);
+    service.acceptInvitation("live-member", invitation.id);
+    ownerEvents.length = 0;
+    memberEvents.length = 0;
+    service.addShoppingItem("live-owner", list.id, { name: "Milk" });
+    assert.deepEqual(ownerEvents, [{ listId: list.id }]);
+    assert.deepEqual(memberEvents, [{ listId: list.id }]);
+    assert.deepEqual(strangerEvents, []);
+    service.removeMember("live-owner", list.id, "live-member");
+    memberEvents.length = 0;
+    service.addShoppingItem("live-owner", list.id, { name: "Bread" });
+    assert.deepEqual(memberEvents, []);
+  } finally {
+    stopOwner(); stopMember(); stopStranger();
+  }
 });
 
 test.after(() => { sqlite.close(); rmSync(directory, { recursive: true, force: true }); });

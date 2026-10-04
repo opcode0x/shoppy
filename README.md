@@ -54,6 +54,7 @@ Authenticated REST routes:
 
 | Method | Path | Action |
 | --- | --- | --- |
+| GET | `/api/events` | Authenticated live change stream (SSE) |
 | GET, POST | `/api/lists` | List and create lists |
 | GET | `/api/invitations` | Invitations waiting for the signed-in user |
 | POST | `/api/invitations/:invitationId/accept`, `/decline` | Join or decline a shared list |
@@ -71,6 +72,8 @@ Authenticated REST routes:
 | DELETE | `/api/lists/:listId/items/archived` | Remove all archived items in a list |
 
 Item creation accepts `name`, optional `category`, and optional `quantity`. Item updates also accept `completed`. Archived items are excluded from the active view. Owners can invite someone by email from **List options → People & sharing**. The invitation appears on the recipient's Lists screen after an administrator creates their account and they sign in with that email; no email is sent. Once accepted, both people can edit items. Only the owner can rename or delete the list, invite people, or remove collaborators. Collaborators can leave. Lists and items are hidden from everyone else.
+
+The iOS app keeps one authenticated SSE connection open while it is in the foreground. A successful list or item change sends a small `{ "listId": "..." }` notification to the owner and collaborators, prompting the app to refresh the affected data. REST and MCP changes both trigger notifications. The app reconnects after interruptions and uses a 60-second refresh as a fallback. The event stream works through the same LAN, Tailscale, or public API address used for sign-in.
 
 The MCP Streamable HTTP endpoint is `POST /mcp`. It exposes matching tools for lists and items. In the iOS app, open **Account → API Tokens** to create, rename, or revoke a personal token. Copy the token when it is created; its full value is shown only once. Send it as `Authorization: Bearer shoppy_…` or `x-api-key: shoppy_…` to the REST API or MCP endpoint. Tokens expire after the selected 30, 90, or 365 days. Existing sign-in sessions and session bearer tokens continue to work. The endpoint requires authentication even for `tools/list`.
 

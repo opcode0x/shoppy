@@ -4,6 +4,7 @@ import { useColorScheme } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ServerProvider, useServer } from "../lib/ServerProvider";
+import { useLiveChanges } from "../lib/useLiveChanges";
 import { usePalette } from "../ui/theme";
 
 const queryClient = new QueryClient();
@@ -11,6 +12,7 @@ const queryClient = new QueryClient();
 function ConfiguredNavigation() {
   const { client, url } = useServer();
   const { data: session, isPending } = client.useSession();
+  useLiveChanges(client, url, session?.user.id);
   const colors = usePalette();
   return <Stack key={url} screenOptions={{ headerLargeTitle: false, headerBackTitle: "Lists", headerTintColor: colors.accent, headerShadowVisible: false, headerStyle: { backgroundColor: colors.background }, contentStyle: { backgroundColor: colors.background } }}>
     <Stack.Protected guard={!!session && !isPending}>

@@ -45,8 +45,8 @@ export function ShoppingListView({ archived = false }: { archived?: boolean }) {
   const archivingCompleted = useRef(false);
   const { data: lists = [] } = useQuery({ queryKey: ["lists"], queryFn: api.lists });
   const list = lists.find((entry) => entry.id === id);
-  const activeQuery = useQuery({ queryKey: ["items", id, false], queryFn: () => api.items(id, false), enabled: !!id, refetchInterval: 10000 });
-  const archivedQuery = useQuery({ queryKey: ["items", id, true], queryFn: () => api.items(id, true), enabled: !!id, refetchInterval: 15000 });
+  const activeQuery = useQuery({ queryKey: ["items", id, false], queryFn: () => api.items(id, false), enabled: !!id, refetchInterval: 60_000 });
+  const archivedQuery = useQuery({ queryKey: ["items", id, true], queryFn: () => api.items(id, true), enabled: !!id, refetchInterval: 60_000 });
   const currentQuery = archived ? archivedQuery : activeQuery;
   const { data: items = [], isPending, error } = currentQuery;
   const completed = items.filter((item) => !!item.completedAt).length;

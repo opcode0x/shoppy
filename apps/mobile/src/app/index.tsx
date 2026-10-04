@@ -16,8 +16,8 @@ import { usePalette } from "../ui/theme";
 export default function ListsScreen() {
   const colors = usePalette();
   const queryClient = useQueryClient();
-  const { data = [], isPending, error, refetch } = useQuery({ queryKey: ["lists"], queryFn: api.lists, refetchInterval: 10000 });
-  const { data: invitations = [], refetch: refetchInvitations } = useQuery({ queryKey: ["invitations"], queryFn: api.invitations, refetchInterval: 15000 });
+  const { data = [], isPending, error, refetch } = useQuery({ queryKey: ["lists"], queryFn: api.lists, refetchInterval: 60_000 });
+  const { data: invitations = [], refetch: refetchInvitations } = useQuery({ queryKey: ["invitations"], queryFn: api.invitations, refetchInterval: 60_000 });
   const pendingInvitations = useRef(new Set<string>());
   const [sheet, setSheet] = useState(false);
   const [name, setName] = useState("");

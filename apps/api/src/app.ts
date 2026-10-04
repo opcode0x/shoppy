@@ -2,6 +2,7 @@ import express, { type ErrorRequestHandler, type RequestHandler } from "express"
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
 import { ZodError } from "zod";
 import { auth } from "./auth.js";
+import { subscribeToChanges } from "./events.js";
 import { handleMcp } from "./mcp.js";
 import { acceptInvitation, addShoppingItem, archiveCompletedItems, archiveShoppingItem, ConflictError, createShoppingList, declineInvitation, deleteArchivedItems, deleteShoppingItem, deleteShoppingList, ForbiddenError, getShoppingItem, getShoppingList, inviteToList, leaveList, listInvitationsForUser, listSharing, listShoppingItems, listShoppingLists, NotFoundError, removeMember, renameShoppingList, restoreShoppingItem, revokeInvitation, updateShoppingItem } from "./service.js";
 
@@ -34,6 +35,23 @@ app.get("/health", (_req, res) => res.json({ ok: true }));
 app.all("/api/auth/sign-up/*splat", (_req, res) => res.status(403).json({ error: "Accounts are created by the server administrator" }));
 app.all("/api/auth/*splat", toNodeHandler(auth));
 app.use(express.json());
+app.get("/api/events", authenticate, (req, res) => {
+  res.status(200).set({
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    "Connection": "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
+  res.flushHeaders();
+  res.write(": connected\n\n");
+  const unsubscribe = subscribeToChanges(userId(req), (change) => {
+    res.write(`data: ${JSON.stringify(change)}\n\n`);
+  });
+  const heartbeat = setInterval(() => res.write(": keepalive\n\n"), 20_000);
+  // Rotate connections so mobile XMLHttpRequest does not retain an unbounded response body.
+  const rotate = setTimeout(() => res.end(), 5 * 60_000);
+  res.on("close", () => { clearInterval(heartbeat); clearTimeout(rotate); unsubscribe(); });
+});
 app.get("/api/lists", authenticate, route((req, res) => res.json(listShoppingLists(userId(req)))));
 app.post("/api/lists", authenticate, route((req, res) => res.status(201).json(createShoppingList(userId(req), req.body))));
 app.get("/api/invitations", authenticate, route((req, res) => res.json(listInvitationsForUser(userId(req)))));

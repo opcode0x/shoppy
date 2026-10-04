@@ -29,9 +29,10 @@ const { addUser } = await import("./users.js");
 const server = app.listen(freePort, "127.0.0.1");
 const request = (path: string, init: RequestInit = {}) => fetch(`${baseURL}${path}`, { ...init, headers: { "Content-Type": "application/json", Origin: baseURL, "cf-connecting-ip": "127.0.0.1", ...init.headers } });
 const json = (body: unknown) => JSON.stringify(body);
+let signInSequence = 1;
 async function createUserAndSignIn(name: string, email: string, password: string) {
   await addUser(name, email, password);
-  const response = await request("/api/auth/sign-in/email", { method: "POST", body: json({ email, password }) });
+  const response = await request("/api/auth/sign-in/email", { method: "POST", headers: { "cf-connecting-ip": `127.0.0.${++signInSequence}` }, body: json({ email, password }) });
   assert.equal(response.status, 200, await response.text().catch(() => ""));
   const cookie = response.headers.getSetCookie().map((header) => header.split(";")[0]).join("; ");
   assert.ok(cookie.includes("session_token"));
@@ -101,6 +102,28 @@ test("a personal API token works for REST and MCP, then stops after revocation",
   assert.equal(remove.status, 204);
   const blocked = await request(`/api/lists/${sharedList.id}/items`, { headers: { Cookie: otherCookie } });
   assert.equal(blocked.status, 404);
+});
+
+test("the change stream requires authentication and delivers list changes", async () => {
+  const denied = await request("/api/events");
+  assert.equal(denied.status, 401);
+  const cookie = await createUserAndSignIn("Live User", "live@example.test", "a-strong-test-password");
+  const controller = new AbortController();
+  try {
+    const stream = await request("/api/events", { headers: { Cookie: cookie }, signal: controller.signal });
+    assert.equal(stream.status, 200);
+    assert.match(stream.headers.get("content-type") ?? "", /text\/event-stream/);
+    const reader = stream.body!.getReader();
+    await reader.read(); // Initial connected comment.
+    const response = await request("/api/lists", { method: "POST", headers: { Cookie: cookie }, body: json({ name: "Live groceries" }) });
+    assert.equal(response.status, 201);
+    const list = await response.json() as { id: string };
+    const event = await Promise.race([
+      reader.read(),
+      new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error("No live change received")), 2000)),
+    ]);
+    assert.match(Buffer.from(event.value ?? []).toString(), new RegExp(list.id));
+  } finally { controller.abort(); }
 });
 
 test.after(async () => {

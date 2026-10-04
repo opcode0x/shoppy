@@ -23,7 +23,7 @@ export default function SharingScreen() {
   const { data: session } = authClient.useSession();
   const list = queryClient.getQueryData<ShoppingList[]>(["lists"])?.find((entry) => entry.id === id);
   const sharingKey = ["sharing", id] as const;
-  const { data: sharing, isPending, error, refetch } = useQuery({ queryKey: sharingKey, queryFn: () => api.sharing(id), enabled: !!id, refetchInterval: 15000 });
+  const { data: sharing, isPending, error, refetch } = useQuery({ queryKey: sharingKey, queryFn: () => api.sharing(id), enabled: !!id, refetchInterval: 60_000 });
   const isOwner = sharing?.owner.id === session?.user.id;
   const [inviteVisible, setInviteVisible] = useState(false);
   const [email, setEmail] = useState("");
