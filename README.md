@@ -1,6 +1,6 @@
 # Shoppy
 
-A self-hosted shopping list app with an iOS-first Expo client, REST API, and MCP endpoint. The API and MCP tools use the same SQLite-backed service. Better Auth handles email/password accounts and sessions; list owners can invite other accounts to shop together.
+A self-hosted shopping list app with an iOS-first Expo client, REST API, and MCP endpoint. The API and MCP tools use the same database-backed service. Better Auth handles email/password accounts and sessions; list owners can invite other accounts to shop together.
 
 ## Try it in Expo Go
 
@@ -14,6 +14,12 @@ The Expo server and API must be running. These test URLs are tied to this machin
 
 On a shopping list, open the three-dot menu for **Archived items** or **Archive completed**. The archived screen has its own back navigation and does not show shopping progress. Account, People, and list screens use matching solid back controls. The app icon and launch mark live in `apps/mobile/assets/`; regenerate their sized PNGs from `assets/source/` with `npm run assets:build -w @shoppy/mobile`. The native splash appearance needs an installable iOS build to verify; Expo Go displays its own launch experience.
 
+After signing in, the app saves lists and items on the device for use when the server cannot be reached. Adding, editing, completing, archiving, restoring, and deleting items are queued locally and replayed in order when the connection returns. A banner shows pending changes and any sync error; tap it to retry or discard a rejected change. List creation, list settings, invitations, and account management still need the server. Signing out removes saved lists and discards pending changes after confirmation. Saved data is kept separately for each server and account.
+
+## Optional product analytics
+
+Shoppy uses Aptabase for a small set of anonymous product events. Analytics stay off unless the app is built with both `EXPO_PUBLIC_APTABASE_KEY` and `EXPO_PUBLIC_APTABASE_HOST`, and each person turns them on under **Account → Privacy**. Point these settings at your own [self-hosted Aptabase instance](https://github.com/aptabase/self-hosting); self-hosted app keys use the `A-SH-` prefix. Shoppy sends event names only and does not send account IDs, email addresses, list names, or item details. Without the settings, analytics code makes no network requests. The Aptabase React Native SDK is [open source](https://github.com/aptabase/aptabase-react-native).
+
 ## Run it yourself
 
 Requires Node.js 22+ and an iPhone with Expo Go. From the repo root:
@@ -24,6 +30,8 @@ cp apps/api/.env.example apps/api/.env
 ```
 
 Set a random 32+ character `BETTER_AUTH_SECRET` in `apps/api/.env`. Set `BETTER_AUTH_URL` to the primary API URL. Add LAN, Tailscale, and public HTTPS API URLs to `BETTER_AUTH_TRUSTED_ORIGINS`; Better Auth accepts requests on those hosts. The app asks for a server address on first launch, then stores that choice on the device. The API binds to `HOST=0.0.0.0` so direct LAN and Tailscale access still works.
+
+SQLite is the default and stores data at `DATABASE_PATH`. To use PostgreSQL, create an empty database and set `DATABASE_URL` in `apps/api/.env`; when set, it takes precedence over SQLite. Run the same migration and startup commands below. Better Auth creates its auth tables during `db:migrate`, and Shoppy creates its shopping tables on startup. Switching an existing server from SQLite to PostgreSQL does not copy existing accounts, sessions, lists, or items; migrate that data separately before pointing clients at the PostgreSQL server. Keep the PostgreSQL database backed up using your normal Postgres backup tooling.
 
 ```sh
 npm run db:migrate -w @shoppy/api
@@ -79,6 +87,8 @@ The MCP Streamable HTTP endpoint is `POST /mcp`. It exposes matching tools for l
 
 For a Gemini mobile skill and the separate live MCP connection requirements, see [Gemini setup](docs/gemini.md).
 
+For ChatGPT account linking and mobile plugin setup, see [ChatGPT setup](docs/chatgpt.md).
+
 This server's public hostname is routed through a dedicated Cloudflare Tunnel, `shoppy-api`, to `http://127.0.0.1:3333`. The tunnel and API run as enabled user systemd services (`shoppy-cloudflared` and `shoppy-api-persistent`). User lingering is enabled so the services start after reboot. The tunnel exposes the REST API, Better Auth routes, and `/mcp`; shopping data still requires a Shoppy login.
 
 ## Checks
@@ -89,4 +99,4 @@ npm test
 cd apps/mobile && npx expo export --platform ios
 ```
 
-The API uses SQLite in `apps/api/data/` by default. Back up that directory to retain lists and account data.
+The API uses SQLite in `apps/api/data/` by default. With `DATABASE_URL`, it uses PostgreSQL instead.

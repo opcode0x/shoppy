@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { ActionSheetIOS, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
 import * as Clipboard from "expo-clipboard";
@@ -9,6 +9,9 @@ import { FormField } from "../components/FormField";
 import { FormSheet } from "../components/FormSheet";
 import { PageHeader } from "../components/PageHeader";
 import { useServer } from "../lib/ServerProvider";
+import { useOfflineStatus } from "../lib/OfflineDataProvider";
+import { clearOfflineFiles } from "../lib/offlineStorage";
+import { analyticsConfigured, loadAnalyticsConsent, setAnalyticsConsent } from "../lib/analytics";
 import { usePalette } from "../ui/theme";
 
 type ManagedKey = { id: string; name: string | null; start: string | null; expiresAt: Date | string | null; lastRequest: Date | string | null };
@@ -26,6 +29,17 @@ export default function AccountScreen() {
   const { client: authClient, url: baseURL } = useServer();
   const queryClient = useQueryClient();
   const { data: session } = authClient.useSession();
+  const { pending, discard } = useOfflineStatus();
+  const signOut = async () => {
+    try {
+      const result = await authClient.signOut();
+      if (result.error) throw new Error(result.error.message ?? "Could not sign out");
+      if (pending) await discard();
+      queryClient.clear();
+      if (session?.user.id) await clearOfflineFiles(baseURL, session.user.id);
+    } catch (error) { Alert.alert("Couldn't sign out", errorMessage(error)); }
+  };
+  const confirmSignOut = () => Alert.alert("Sign out?", pending ? `${pending} shopping change${pending === 1 ? " has" : "s have"} not synced. Signing out will discard them.` : "Saved lists on this iPhone will be removed. Your server data will remain.", [{ text: "Cancel" }, { text: "Sign out", style: "destructive", onPress: () => void signOut() }]);
   const keyQuery = ["account-api-keys", session?.user.id] as const;
   const [createVisible, setCreateVisible] = useState(false);
   const [keyName, setKeyName] = useState("");
@@ -35,6 +49,8 @@ export default function AccountScreen() {
   const [renaming, setRenaming] = useState<ManagedKey | null>(null);
   const [renamedName, setRenamedName] = useState("");
   const [savingName, setSavingName] = useState(false);
+  const [analyticsEnabled, setAnalyticsEnabled] = useState(false);
+  useEffect(() => { void loadAnalyticsConsent().then(setAnalyticsEnabled).catch(() => {}); }, []);
   const { data: keys = [], isPending, error, refetch } = useQuery({
     queryKey: keyQuery,
     enabled: !!session,
@@ -129,9 +145,15 @@ export default function AccountScreen() {
       </Pressable>)}
     </View>
     <Text style={[styles.help, { color: colors.secondary }]}>Tokens can access your shopping lists through the API and MCP server. A token is shown only when it is created.</Text>
+    {analyticsConfigured && <>
+      <Text style={[styles.section, { color: colors.secondary }]}>PRIVACY</Text>
+      <View style={[styles.group, { backgroundColor: colors.surface }]}>
+        <View style={styles.row}><SymbolView name="chart.bar" size={19} tintColor={colors.accent} /><View style={styles.rowText}><Text style={[styles.rowTitle, { color: colors.ink }]}>Anonymous usage analytics</Text><Text style={[styles.rowDetail, { color: colors.secondary }]}>Optional app events go to this app’s configured analytics server. No list contents or account details are sent.</Text></View><Switch value={analyticsEnabled} onValueChange={(value) => { setAnalyticsEnabled(value); void setAnalyticsConsent(value); }} trackColor={{ true: colors.accent }} /></View>
+      </View>
+    </>}
     <Text style={[styles.section, { color: colors.secondary }]}>ACCOUNT</Text>
     <View style={[styles.group, { backgroundColor: colors.surface }]}>
-      <Pressable accessibilityRole="button" onPress={() => Alert.alert("Sign out?", "Your lists will be here when you return.", [{ text: "Cancel" }, { text: "Sign out", style: "destructive", onPress: () => { void authClient.signOut().then(() => queryClient.clear()); } }])} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.55 : 1 }]}>
+      <Pressable accessibilityRole="button" onPress={confirmSignOut} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.55 : 1 }]}>
         <SymbolView name="rectangle.portrait.and.arrow.right" size={19} tintColor={colors.destructive} /><Text style={[styles.rowTitle, { color: colors.destructive }]}>Sign out</Text>
       </Pressable>
     </View>

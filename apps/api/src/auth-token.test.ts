@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -25,6 +26,8 @@ const migration = spawnSync(process.execPath, ["--env-file=.env", "../../node_mo
 assert.equal(migration.status, 0, migration.stderr || migration.stdout);
 const { app } = await import("./app.js");
 const { sqlite } = await import("./db.js");
+const { prepareDatabase } = await import("./db.js");
+await prepareDatabase();
 const { addUser } = await import("./users.js");
 const server = app.listen(freePort, "127.0.0.1");
 const request = (path: string, init: RequestInit = {}) => fetch(`${baseURL}${path}`, { ...init, headers: { "Content-Type": "application/json", Origin: baseURL, "cf-connecting-ip": "127.0.0.1", ...init.headers } });
@@ -45,6 +48,120 @@ test("public signup is disabled while locally created accounts can sign in", asy
   const cookie = await createUserAndSignIn("CLI User", "cli@example.test", "a-strong-test-password");
   const lists = await request("/api/lists", { headers: { Cookie: cookie } });
   assert.equal(lists.status, 200);
+});
+
+test("MCP advertises OAuth discovery and challenges unauthenticated clients", async () => {
+  const resource = await request("/.well-known/oauth-protected-resource");
+  assert.equal(resource.status, 200);
+  const resourceMetadata = await resource.json() as { resource: string; authorization_servers: string[] };
+  assert.equal(resourceMetadata.resource, `${baseURL}/mcp`);
+  assert.ok(resourceMetadata.authorization_servers.length > 0);
+  const discovery = await request("/api/auth/.well-known/oauth-authorization-server");
+  assert.equal(discovery.status, 200);
+  const metadata = await discovery.json() as { authorization_endpoint: string; token_endpoint: string; registration_endpoint: string; code_challenge_methods_supported: string[] };
+  assert.ok(metadata.authorization_endpoint.endsWith("/oauth2/authorize"));
+  assert.ok(metadata.token_endpoint.endsWith("/oauth2/token"));
+  assert.ok(metadata.registration_endpoint.endsWith("/oauth2/register"));
+  assert.ok(metadata.code_challenge_methods_supported.includes("S256"));
+  const denied = await request("/mcp", { method: "POST", body: json({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+  assert.equal(denied.status, 401);
+  assert.match(denied.headers.get("www-authenticate") ?? "", /oauth-protected-resource/);
+});
+
+test("OAuth authorization code grants an MCP token for the signed-in Shoppy user", async () => {
+  const mcpResult = async (response: Response) => {
+    const body = await response.text();
+    const data = response.headers.get("content-type")?.includes("text/event-stream")
+      ? body.split("\n").filter((line) => line.startsWith("data: ")).at(-1)?.slice(6)
+      : body;
+    return JSON.parse(data ?? "null") as { result: { content: Array<{ text: string }> } };
+  };
+  const cookie = await createUserAndSignIn("OAuth Tester", "oauth@example.test", "a-strong-test-password");
+  const createClient = await request("/api/auth/oauth2/register", {
+    method: "POST",
+    body: json({
+      client_name: "Gemini-style MCP test",
+      redirect_uris: ["https://client.example.test/callback"],
+      token_endpoint_auth_method: "client_secret_post",
+      grant_types: ["authorization_code", "refresh_token"],
+      scope: "mcp:tools offline_access",
+    }),
+  });
+  assert.equal(createClient.status, 201, await createClient.clone().text());
+  const client = await createClient.json() as { client_id: string; client_secret: string };
+  assert.ok(client.client_secret);
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const authorization = new URL(`${baseURL}/api/auth/oauth2/authorize`);
+  authorization.search = new URLSearchParams({
+    response_type: "code", client_id: client.client_id,
+    redirect_uri: "https://client.example.test/callback", scope: "mcp:tools offline_access",
+    state: "test-state", code_challenge: challenge, code_challenge_method: "S256",
+    resource: `${baseURL}/mcp`,
+  }).toString();
+  const loginRedirect = await fetch(authorization, { redirect: "manual" });
+  assert.equal(loginRedirect.status, 200);
+  const loginResult = await loginRedirect.json() as { url?: string; redirect_uri?: string };
+  const loginUrl = new URL(loginResult.url ?? loginResult.redirect_uri!, baseURL);
+  assert.equal(loginUrl.pathname, "/oauth/sign-in");
+  const loginPage = await request(loginUrl.pathname + loginUrl.search);
+  assert.equal(loginPage.status, 200);
+  const login = await request("/api/auth/sign-in/email", {
+    method: "POST", body: json({ email: "oauth@example.test", password: "a-strong-test-password", oauth_query: loginUrl.search.slice(1) }),
+  });
+  assert.equal(login.status, 200, await login.clone().text());
+  const loginContinuation = await login.json() as { url?: string; redirect_uri?: string };
+  assert.ok(loginContinuation.url || loginContinuation.redirect_uri, JSON.stringify(loginContinuation));
+  const consentRedirect = await fetch(authorization, { headers: { Cookie: cookie }, redirect: "manual" });
+  assert.equal(consentRedirect.status, 200, await consentRedirect.clone().text());
+  const authorizeResult = await consentRedirect.json() as { redirect_uri?: string; url?: string };
+  assert.ok(authorizeResult.redirect_uri || authorizeResult.url, JSON.stringify(authorizeResult));
+  const consentUrl = new URL(authorizeResult.redirect_uri ?? authorizeResult.url!, baseURL);
+  assert.equal(consentUrl.pathname, "/oauth/consent");
+  const consentPage = await request(consentUrl.pathname + consentUrl.search, { headers: { Cookie: cookie } });
+  assert.equal(consentPage.status, 200);
+  const consent = await request("/api/auth/oauth2/consent", {
+    method: "POST", headers: { Cookie: cookie },
+    body: json({ accept: true, oauth_query: consentUrl.search.slice(1) }),
+  });
+  assert.equal(consent.status, 200, await consent.clone().text());
+  const consentResult = await consent.json() as { redirect_uri?: string; url?: string };
+  assert.ok(consentResult.redirect_uri || consentResult.url, JSON.stringify(consentResult));
+  const redirect = new URL(consentResult.redirect_uri ?? consentResult.url!);
+  assert.equal(redirect.searchParams.get("state"), "test-state");
+  const code = redirect.searchParams.get("code");
+  assert.ok(code);
+  const token = await request("/api/auth/oauth2/token", {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code", client_id: client.client_id, client_secret: client.client_secret,
+      code, redirect_uri: "https://client.example.test/callback",
+      code_verifier: verifier, resource: `${baseURL}/mcp`,
+    }).toString(),
+  });
+  assert.equal(token.status, 200, await token.clone().text());
+  const { access_token: accessToken, refresh_token: refreshToken } = await token.json() as { access_token: string; refresh_token?: string };
+  assert.ok(refreshToken);
+  const mcp = await request("/mcp", {
+    method: "POST", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json, text/event-stream" },
+    body: json({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1" } } }),
+  });
+  assert.equal(mcp.status, 200, await mcp.clone().text());
+  const createList = await request("/mcp", {
+    method: "POST", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json, text/event-stream" },
+    body: json({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "create_shopping_list", arguments: { name: "OAuth groceries" } } }),
+  });
+  assert.equal(createList.status, 200, await createList.clone().text());
+  const created = await mcpResult(createList);
+  const list = JSON.parse(created.result.content[0].text) as { id: string; name: string };
+  assert.equal(list.name, "OAuth groceries");
+  const addItem = await request("/mcp", {
+    method: "POST", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json, text/event-stream" },
+    body: json({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "add_item", arguments: { listId: list.id, name: "Milk" } } }),
+  });
+  assert.equal(addItem.status, 200, await addItem.clone().text());
+  const added = await mcpResult(addItem);
+  assert.equal((JSON.parse(added.result.content[0].text) as { name: string }).name, "Milk");
 });
 
 test("a personal API token works for REST and MCP, then stops after revocation", async () => {
@@ -128,6 +245,6 @@ test("the change stream requires authentication and delivers list changes", asyn
 
 test.after(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  sqlite.close();
+  sqlite?.close();
   rmSync(directory, { recursive: true, force: true });
 });

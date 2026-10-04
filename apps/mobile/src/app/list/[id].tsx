@@ -10,6 +10,7 @@ import { COMMON_SHOPPING_CATEGORIES, type ShoppingItem, type ShoppingList } from
 import { FormField } from "../../components/FormField";
 import { FormSheet } from "../../components/FormSheet";
 import { PageHeader } from "../../components/PageHeader";
+import { SyncBanner } from "../../components/SyncBanner";
 import { api } from "../../lib/api";
 import { usePalette } from "../../ui/theme";
 
@@ -275,11 +276,12 @@ export function ShoppingListView({ archived = false }: { archived?: boolean }) {
       </View>
     } />
     <ScrollView ref={scrollRef} style={styles.screen} contentInsetAdjustmentBehavior="never" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" refreshControl={<RefreshControl refreshing={manualRefreshing} onRefresh={() => void pullToRefresh()} tintColor={colors.accent} />} contentContainerStyle={styles.content} onContentSizeChange={() => { if (scrollAfterQuickAdd.current) { scrollAfterQuickAdd.current = false; scrollRef.current?.scrollToEnd({ animated: true }); } }}>
+    <SyncBanner />
     <View style={[styles.summary, { backgroundColor: colors.accentSoft }]}>
       <View style={styles.summaryTop}><View><Text style={[styles.summaryLabel, { color: colors.accent }]}>{archived ? "YOUR HISTORY" : "SHOPPING PROGRESS"}</Text><Text style={[styles.summaryNumber, { color: colors.ink }]}>{archived ? `${items.length} archived` : items.length ? `${completed} of ${items.length} done` : "Ready when you are"}</Text></View><SymbolView name={archived ? "archivebox" : "basket"} size={27} tintColor={colors.accent} /></View>
       {!archived && <View style={[styles.track, { backgroundColor: colors.line }]}><View style={[styles.progress, { backgroundColor: colors.accent, width: `${items.length ? Math.round(completed / items.length * 100) : 0}%` }]} /></View>}
     </View>
-    {isPending ? <Text style={[styles.message, { color: colors.secondary }]}>Loading items…</Text> : error ? <View style={styles.empty}><Text style={[styles.emptyTitle, { color: colors.ink }]}>Couldn't load items</Text><Text style={[styles.emptyBody, { color: colors.secondary }]}>{error.message}</Text></View> : archived && groups.length === 0 ?
+    {isPending ? <Text style={[styles.message, { color: colors.secondary }]}>Loading items…</Text> : error && !currentQuery.data ? <View style={styles.empty}><Text style={[styles.emptyTitle, { color: colors.ink }]}>Couldn't load items</Text><Text style={[styles.emptyBody, { color: colors.secondary }]}>{error.message}</Text></View> : archived && groups.length === 0 ?
       <View style={styles.empty}><View style={[styles.emptyIcon, { backgroundColor: colors.accentSoft }]}><SymbolView name="archivebox" size={36} tintColor={colors.accent} /></View><Text style={[styles.emptyTitle, { color: colors.ink }]}>Nothing archived yet</Text><Text style={[styles.emptyBody, { color: colors.secondary }]}>Completed items you archive will appear here.</Text></View> : displayGroups.map((group) => <View key={group.title} style={styles.group}>
         <Text style={[styles.groupTitle, { color: colors.secondary }]}>{group.title.toUpperCase()}</Text>
         <View style={[styles.groupSurface, { backgroundColor: colors.surface }]}>{group.data.map((item, index) => <Swipeable key={item.id} enabled={!item.id.startsWith("pending-")} friction={1.5} leftThreshold={32} rightThreshold={40} overshootLeft={false} overshootRight={false} containerStyle={index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line } : undefined}

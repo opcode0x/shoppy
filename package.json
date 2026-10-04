@@ -6,7 +6,7 @@
     "dev:api": "npm run dev -w @shoppy/api",
     "dev:mobile": "npm run start -w @shoppy/mobile",
     "typecheck": "npm run typecheck -w @shoppy/shared && npm run typecheck -w @shoppy/api && npm run typecheck -w @shoppy/mobile",
-    "test": "npm run test -w @shoppy/api"
+    "test": "npm run test -w @shoppy/api && npm run test -w @shoppy/mobile"
   },
   "engines": { "node": ">=22" },
   "overrides": {

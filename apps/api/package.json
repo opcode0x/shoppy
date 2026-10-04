@@ -13,19 +13,26 @@
   },
   "dependencies": {
     "@better-auth/api-key": "^1.7.7",
+    "@better-auth/cimd": "^1.7.7",
     "@better-auth/expo": "^1.0.0",
+    "@better-auth/mcp": "^1.7.7",
+    "@better-auth/oauth-provider": "^1.7.7",
     "@inquirer/prompts": "^8.7.3",
+    "@modelcontextprotocol/server": "^2.3.0",
     "@shoppy/shared": "1.0.0",
     "better-auth": "^1.0.0",
     "better-sqlite3": "^12.0.0",
     "drizzle-orm": "^0.45.3",
     "express": "^5.0.0",
+    "kysely": "^0.29.6",
+    "pg": "^8.23.1",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.0",
     "@types/express": "^5.0.0",
     "@types/node": "^22.0.0",
+    "@types/pg": "^8.23.1",
     "auth": "^1.7.7",
     "tsx": "^4.0.0",
     "typescript": "~6.0.3"

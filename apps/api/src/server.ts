@@ -1,4 +1,4 @@
-import "./db.js";
+import { prepareDatabase } from "./db.js";
 import { app } from "./app.js";
 
 if (!process.env.BETTER_AUTH_SECRET || process.env.BETTER_AUTH_SECRET.length < 32) {
@@ -6,4 +6,5 @@ if (!process.env.BETTER_AUTH_SECRET || process.env.BETTER_AUTH_SECRET.length < 3
 }
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "0.0.0.0";
+await prepareDatabase();
 app.listen(port, host, () => console.log(`Shoppy API listening on http://${host}:${port}`));

@@ -9,6 +9,7 @@ import type { ListInvitation, ShoppingList } from "@shoppy/shared";
 import { StyledAction } from "../components/StyledAction";
 import { FormField } from "../components/FormField";
 import { FormSheet } from "../components/FormSheet";
+import { SyncBanner } from "../components/SyncBanner";
 import { api } from "../lib/api";
 import { PressScale } from "../ui/PressScale";
 import { usePalette } from "../ui/theme";
@@ -91,8 +92,9 @@ export default function ListsScreen() {
           </View>
         </View>
         <Text style={[styles.subtitle, { color: colors.secondary }]}>A little less to remember.</Text>
+        <SyncBanner />
         {invitations.length > 0 && <View style={styles.invitations}><Text style={[styles.sectionLabel, { color: colors.secondary }]}>INVITATIONS · {invitations.length}</Text>{invitations.map((invitation) => <View key={invitation.id} style={[styles.invitationCard, { backgroundColor: colors.accentSoft }]}><View style={styles.invitationTop}><SymbolView name="person.2.fill" size={20} tintColor={colors.accent} /><View style={styles.rowText}><Text style={[styles.invitationTitle, { color: colors.ink }]}>{invitation.listName}</Text><Text style={[styles.rowDetail, { color: colors.secondary }]}>{invitation.invitedByName} invited you to shop together</Text></View></View><View style={styles.invitationActions}><Pressable accessibilityRole="button" accessibilityLabel={`Decline invitation to ${invitation.listName}`} onPress={() => void declineInvitation(invitation)} style={({ pressed }) => [styles.invitationButton, { opacity: pressed ? 0.55 : 1 }]}><Text style={[styles.invitationSecondary, { color: colors.secondary }]}>Decline</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel={`Join ${invitation.listName}`} onPress={() => void acceptInvitation(invitation)} style={({ pressed }) => [styles.invitationButton, styles.joinButton, { backgroundColor: colors.accent, opacity: pressed ? 0.7 : 1 }]}><Text style={[styles.invitationPrimary, { color: colors.background }]}>Join list</Text></Pressable></View></View>)}</View>}
-        {!isPending && !error && data.length > 0 && <Text style={[styles.sectionLabel, { color: colors.secondary }]}>{data.length === 1 ? "YOUR LIST" : `YOUR LISTS · ${data.length}`}</Text>}
+        {!isPending && data.length > 0 && <Text style={[styles.sectionLabel, { color: colors.secondary }]}>{data.length === 1 ? "YOUR LIST" : `YOUR LISTS · ${data.length}`}</Text>}
       </>}
       ListEmptyComponent={isPending ? <View style={styles.empty}><Text style={[styles.emptyTitle, { color: colors.ink }]}>Loading your lists…</Text></View>
         : error ? <View style={styles.empty}><Text style={[styles.emptyTitle, { color: colors.ink }]}>Couldn't load lists</Text><Text style={[styles.emptyBody, { color: colors.secondary }]}>{error.message}</Text><Pressable onPress={() => refetch()}><Text style={[styles.retry, { color: colors.accent }]}>Try again</Text></Pressable></View>

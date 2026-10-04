@@ -1,6 +1,6 @@
 ---
 name: shoppy-shopping-list
-description: Manage the user's self-hosted Shoppy shopping lists through the Shoppy MCP tools. Use for grocery and shopping list requests: viewing lists, adding or editing items, checking items off, archiving, sharing lists, accepting invitations, and removing items or lists.
+description: "Manage the user's self-hosted Shoppy shopping lists through the Shoppy MCP tools. Use for grocery and shopping list requests: viewing lists, adding or editing items, checking items off, archiving, sharing lists, accepting invitations, and removing items or lists."
 ---
 
 # Shoppy shopping lists

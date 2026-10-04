@@ -3,6 +3,8 @@ import { expoClient } from "@better-auth/expo/client";
 import { apiKeyClient } from "@better-auth/api-key/client";
 import * as SecureStore from "expo-secure-store";
 import type { ListInvitation, ListSharing, ShoppingItem, ShoppingList } from "@shoppy/shared";
+import { getActiveQueue, type QueuedChange } from "./offlineQueueStore";
+import { recordAppEvent } from "./analytics";
 
 const localExpoHost = (host: string) => {
   const parts = host.split(".").map(Number);
@@ -40,41 +42,94 @@ export function selectServer(url: string) {
   authClient = createServerClient(url);
 }
 
+class ApiRequestError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const cookie = await authClient.getCookie();
-  const response = await fetch(`${baseURL}${path}`, {
-    ...init,
-    credentials: "omit",
-    headers: { "Content-Type": "application/json", Cookie: cookie ?? "", ...init.headers },
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8_000);
+  let response: Response;
+  try {
+    response = await fetch(`${baseURL}${path}`, {
+      ...init,
+      signal: controller.signal,
+      credentials: "omit",
+      headers: { "Content-Type": "application/json", Cookie: cookie ?? "", ...init.headers },
+    });
+  } catch {
+    throw Object.assign(new Error("Server unavailable. Your shopping change will sync when the connection returns."), { networkFailure: true });
+  } finally { clearTimeout(timeout); }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.error ?? `Request failed (${response.status})`);
+    throw new ApiRequestError(body.error ?? `Request failed (${response.status})`, response.status);
   }
   return response.status === 204 ? undefined as T : response.json();
 }
 
 const json = (body: unknown) => JSON.stringify(body);
+const clientId = () => `client-${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+const cachedItem = (listId: string, itemId: string) => {
+  const cache = getActiveQueue()?.queryClient;
+  return ([false, true] as const).flatMap((archived) => cache?.getQueryData<ShoppingItem[]>(["items", listId, archived]) ?? []).find((item) => item.id === itemId);
+};
+async function queuedMutation<T>(change: QueuedChange, fallback: () => T, event?: string): Promise<T> {
+  const queue = getActiveQueue();
+  if (queue?.hasPending()) {
+    await queue.enqueue(change);
+    if (event) recordAppEvent(event);
+    return fallback();
+  }
+  try {
+    const result = await request<T>(change.path, { method: change.method, body: change.body });
+    if (event) recordAppEvent(event);
+    return result;
+  }
+  catch (error) {
+    if (!(error as { networkFailure?: boolean })?.networkFailure || !queue) throw error;
+    await queue.enqueue(change);
+    if (event) recordAppEvent(event);
+    return fallback();
+  }
+}
+export async function sendQueuedOperation(change: QueuedChange) {
+  try { await request(change.path, { method: change.method, body: change.body }); }
+  catch (error) {
+    if (change.method === "DELETE" && error instanceof ApiRequestError && error.status === 404) return;
+    throw error;
+  }
+}
+const itemChange = (listId: string, itemId: string, method: string, suffix = "", body?: unknown): QueuedChange => ({ id: clientId(), method, path: `/api/lists/${listId}/items${itemId ? `/${itemId}` : ""}${suffix}`, body: body === undefined ? undefined : json(body), listId });
 export const api = {
   lists: () => request<ShoppingList[]>("/api/lists"),
-  createList: (name: string) => request<ShoppingList>("/api/lists", { method: "POST", body: json({ name }) }),
+  createList: async (name: string) => { const list = await request<ShoppingList>("/api/lists", { method: "POST", body: json({ name }) }); recordAppEvent("list_created"); return list; },
   renameList: (listId: string, name: string) => request<ShoppingList>(`/api/lists/${listId}`, { method: "PATCH", body: json({ name }) }),
   deleteList: (listId: string) => request<void>(`/api/lists/${listId}`, { method: "DELETE" }),
   invitations: () => request<ListInvitation[]>("/api/invitations"),
-  acceptInvitation: (invitationId: string) => request<ShoppingList>(`/api/invitations/${invitationId}/accept`, { method: "POST" }),
+  acceptInvitation: async (invitationId: string) => { const list = await request<ShoppingList>(`/api/invitations/${invitationId}/accept`, { method: "POST" }); recordAppEvent("invitation_accepted"); return list; },
   declineInvitation: (invitationId: string) => request<void>(`/api/invitations/${invitationId}/decline`, { method: "POST" }),
   sharing: (listId: string) => request<ListSharing>(`/api/lists/${listId}/sharing`),
-  inviteToList: (listId: string, email: string) => request<ListSharing["invitations"][number]>(`/api/lists/${listId}/invitations`, { method: "POST", body: json({ email }) }),
+  inviteToList: async (listId: string, email: string) => { const invitation = await request<ListSharing["invitations"][number]>(`/api/lists/${listId}/invitations`, { method: "POST", body: json({ email }) }); recordAppEvent("collaborator_invited"); return invitation; },
   revokeInvitation: (listId: string, invitationId: string) => request<void>(`/api/lists/${listId}/invitations/${invitationId}`, { method: "DELETE" }),
   removeMember: (listId: string, memberId: string) => request<void>(`/api/lists/${listId}/members/${memberId}`, { method: "DELETE" }),
   leaveList: (listId: string) => request<void>(`/api/lists/${listId}/leave`, { method: "POST" }),
-  items: (listId: string, archived = false) => request<ShoppingItem[]>(`/api/lists/${listId}/items?archived=${archived}`),
-  addItem: (listId: string, name: string, category: string, quantity: string) => request<ShoppingItem>(`/api/lists/${listId}/items`, { method: "POST", body: json({ name, category: category || null, quantity: quantity || null }) }),
-  completeItem: (listId: string, itemId: string, completed: boolean) => request<ShoppingItem>(`/api/lists/${listId}/items/${itemId}`, { method: "PATCH", body: json({ completed }) }),
-  updateItem: (listId: string, itemId: string, name: string, category: string, quantity: string) => request<ShoppingItem>(`/api/lists/${listId}/items/${itemId}`, { method: "PATCH", body: json({ name, category: category || null, quantity: quantity || null }) }),
-  deleteItem: (listId: string, itemId: string) => request<void>(`/api/lists/${listId}/items/${itemId}`, { method: "DELETE" }),
-  deleteArchivedItems: (listId: string) => request<{ deleted: number }>(`/api/lists/${listId}/items/archived`, { method: "DELETE" }),
-  archiveItem: (listId: string, itemId: string) => request<ShoppingItem>(`/api/lists/${listId}/items/${itemId}/archive`, { method: "POST" }),
-  archiveCompletedItems: (listId: string) => request<{ archived: number }>(`/api/lists/${listId}/items/archive-completed`, { method: "POST" }),
-  restoreItem: (listId: string, itemId: string) => request<ShoppingItem>(`/api/lists/${listId}/items/${itemId}/restore`, { method: "POST" }),
+  items: (listId: string, archived = false) => {
+    const queue = getActiveQueue();
+    const cached = queue?.hasPendingForList(listId) ? queue.queryClient.getQueryData<ShoppingItem[]>(["items", listId, archived]) : undefined;
+    return cached ? Promise.resolve(cached) : request<ShoppingItem[]>(`/api/lists/${listId}/items?archived=${archived}`);
+  },
+  addItem: (listId: string, name: string, category: string, quantity: string) => {
+    const id = clientId();
+    const createdAt = new Date().toISOString();
+    const item: ShoppingItem = { id, listId, name, category: category || null, quantity: quantity || null, completedAt: null, archivedAt: null, createdAt, updatedAt: createdAt };
+    return queuedMutation(itemChange(listId, "", "POST", "", { name, category: category || null, quantity: quantity || null, clientId: id }), () => item, "item_added");
+  },
+  completeItem: (listId: string, itemId: string, completed: boolean) => queuedMutation(itemChange(listId, itemId, "PATCH", "", { completed }), () => cachedItem(listId, itemId)!, completed ? "item_completed" : "item_uncompleted"),
+  updateItem: (listId: string, itemId: string, name: string, category: string, quantity: string) => queuedMutation(itemChange(listId, itemId, "PATCH", "", { name, category: category || null, quantity: quantity || null }), () => cachedItem(listId, itemId)!, "item_edited"),
+  deleteItem: (listId: string, itemId: string) => queuedMutation(itemChange(listId, itemId, "DELETE"), () => undefined, "item_deleted"),
+  deleteArchivedItems: (listId: string) => queuedMutation(itemChange(listId, "", "DELETE", "/archived"), () => ({ deleted: 0 }), "archived_items_cleared"),
+  archiveItem: (listId: string, itemId: string) => queuedMutation(itemChange(listId, itemId, "POST", "/archive"), () => cachedItem(listId, itemId)!, "item_archived"),
+  archiveCompletedItems: (listId: string) => queuedMutation(itemChange(listId, "", "POST", "/archive-completed"), () => ({ archived: 0 }), "completed_items_archived"),
+  restoreItem: (listId: string, itemId: string) => queuedMutation(itemChange(listId, itemId, "POST", "/restore"), () => cachedItem(listId, itemId)!, "item_restored"),
 };

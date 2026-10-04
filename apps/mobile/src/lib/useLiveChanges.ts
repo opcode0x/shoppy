@@ -2,7 +2,8 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import EventSource from "react-native-sse";
-import type { ServerClient } from "./api";
+import { sendQueuedOperation, type ServerClient } from "./api";
+import { getActiveQueue } from "./offlineQueueStore";
 
 type ShoppingChange = { listId?: string };
 
@@ -47,7 +48,7 @@ export function useLiveChanges(client: ServerClient, serverURL: string, userId?:
         timeoutBeforeConnection: 0,
         pollingInterval: 3_000,
       });
-      stream.addEventListener("open", () => scheduleRefresh());
+      stream.addEventListener("open", () => { void getActiveQueue()?.flush(sendQueuedOperation); scheduleRefresh(); });
       stream.addEventListener("message", (event) => {
         try {
           const change = JSON.parse(event.data ?? "") as ShoppingChange;

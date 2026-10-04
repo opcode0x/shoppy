@@ -11,8 +11,9 @@ export const itemInput = z.object({
   name: z.string().trim().min(1).max(160),
   category: z.string().trim().max(80).nullable().optional(),
   quantity: z.string().trim().max(40).nullable().optional(),
+  clientId: z.string().regex(/^client-[a-zA-Z0-9-]+$/).max(100).optional(),
 });
-export const itemUpdate = itemInput.partial().extend({ completed: z.boolean().optional() });
+export const itemUpdate = itemInput.omit({ clientId: true }).partial().extend({ completed: z.boolean().optional() });
 export type ShoppingList = { id: string; ownerId: string; name: string; createdAt: string; updatedAt: string; role: "owner" | "member" };
 export type ListInvitation = { id: string; listId: string; listName: string; invitedByName: string; createdAt: string };
 export type ListSharing = {

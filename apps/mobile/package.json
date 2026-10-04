@@ -3,14 +3,18 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@aptabase/react-native": "^0.6.0",
     "@better-auth/api-key": "^1.7.7",
     "@better-auth/expo": "^1.0.0",
     "@shoppy/shared": "1.0.0",
+    "@tanstack/query-async-storage-persister": "^5.104.1",
     "@tanstack/react-query": "^5.0.0",
+    "@tanstack/react-query-persist-client": "^5.104.1",
     "better-auth": "^1.0.0",
     "expo": "~57.0.26",
     "expo-clipboard": "~57.0.2",
     "expo-constants": "~57.0.0",
+    "expo-file-system": "~57.0.7",
     "expo-haptics": "~57.0.3",
     "expo-linking": "~57.0.0",
     "expo-network": "~57.0.0",
@@ -40,7 +44,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test src/lib/*.test.ts"
   },
   "private": true
 }

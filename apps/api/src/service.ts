@@ -1,225 +1,251 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { sql, type Selectable } from "kysely";
 import { itemInput, itemUpdate, listInput, listInviteInput } from "@shoppy/shared";
-import { db, items, listInvitations, listMembers, lists, users } from "./db.js";
+import { db, type ShoppingDatabase } from "./db.js";
 import { publishChange } from "./events.js";
 
 export class NotFoundError extends Error {}
 export class ConflictError extends Error {}
 export class ForbiddenError extends Error {}
 const now = () => new Date().toISOString();
-const listAudience = (listId: string) => {
-  const list = db.select({ ownerId: lists.ownerId }).from(lists).where(eq(lists.id, listId)).get();
-  const members = db.select({ userId: listMembers.userId }).from(listMembers).where(eq(listMembers.listId, listId)).all();
-  return [...(list ? [list.ownerId] : []), ...members.map((member) => member.userId)];
+type ListRow = Selectable<ShoppingDatabase["shopping_lists"]>;
+type ItemRow = Selectable<ShoppingDatabase["shopping_items"]>;
+const listView = (row: ListRow, userId: string) => ({ id: row.id, ownerId: row.owner_id, name: row.name, createdAt: row.created_at, updatedAt: row.updated_at, role: row.owner_id === userId ? "owner" as const : "member" as const });
+const itemView = (row: ItemRow) => ({ id: row.id, listId: row.list_id, name: row.name, category: row.category, quantity: row.quantity, completedAt: row.completed_at, archivedAt: row.archived_at, createdAt: row.created_at, updatedAt: row.updated_at });
+const userIdForEmail = async (email: string) => (await db.selectFrom("user").select("id").where(sql`lower(email)`, "=", email).executeTakeFirst())?.id;
+const listAudience = async (listId: string) => {
+  const list = await db.selectFrom("shopping_lists").select("owner_id").where("id", "=", listId).executeTakeFirst();
+  const members = await db.selectFrom("shopping_list_members").select("user_id").where("list_id", "=", listId).execute();
+  return [...(list ? [list.owner_id] : []), ...members.map((member) => member.user_id)];
 };
-const announceList = (listId: string, extraUserIds: string[] = []) => publishChange([...listAudience(listId), ...extraUserIds], { listId });
-const userIdForEmail = (email: string) => db.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${email}`).get()?.id;
-const listView = (list: typeof lists.$inferSelect, userId: string) => ({ ...list, role: list.ownerId === userId ? "owner" as const : "member" as const });
-const currentUser = (userId: string) => {
-  const user = db.select().from(users).where(eq(users.id, userId)).get();
+const announceList = async (listId: string, extraUserIds: string[] = []) => publishChange([...await listAudience(listId), ...extraUserIds], { listId });
+const currentUser = async (userId: string) => {
+  const user = await db.selectFrom("user").selectAll().where("id", "=", userId).executeTakeFirst();
   if (!user) throw new NotFoundError("User not found");
   return user;
 };
-const requireOwner = (userId: string, listId: string) => {
-  const list = getShoppingList(userId, listId);
+const requireOwner = async (userId: string, listId: string) => {
+  const list = await getShoppingList(userId, listId);
   if (list.ownerId !== userId) throw new ForbiddenError("Only the list owner can do this");
   return list;
 };
 
-export function listShoppingLists(userId: string) {
-  const sharedIds = db.select({ listId: listMembers.listId }).from(listMembers).where(eq(listMembers.userId, userId));
-  return db.select().from(lists).where(or(eq(lists.ownerId, userId), inArray(lists.id, sharedIds))).orderBy(desc(lists.updatedAt)).all().map((list) => listView(list, userId));
+export async function listShoppingLists(userId: string) {
+  const rows = await db.selectFrom("shopping_lists").selectAll().where((eb) => eb.or([
+    eb("owner_id", "=", userId),
+    eb("id", "in", db.selectFrom("shopping_list_members").select("list_id").where("user_id", "=", userId)),
+  ])).orderBy("updated_at", "desc").execute();
+  return rows.map((row) => listView(row, userId));
 }
 
-export function createShoppingList(ownerId: string, input: unknown) {
+export async function createShoppingList(ownerId: string, input: unknown) {
   const { name } = listInput.parse(input);
   const date = now();
-  const list = { id: randomUUID(), ownerId, name, createdAt: date, updatedAt: date };
-  db.insert(lists).values(list).run();
-  announceList(list.id);
-  return listView(list, ownerId);
+  const row: ListRow = { id: randomUUID(), owner_id: ownerId, name, created_at: date, updated_at: date };
+  await db.insertInto("shopping_lists").values(row).execute();
+  await announceList(row.id);
+  return listView(row, ownerId);
 }
 
-export function getShoppingList(userId: string, listId: string) {
-  const list = db.select().from(lists).where(eq(lists.id, listId)).get();
-  if (!list || (list.ownerId !== userId && !db.select({ userId: listMembers.userId }).from(listMembers).where(and(eq(listMembers.listId, listId), eq(listMembers.userId, userId))).get())) throw new NotFoundError("Shopping list not found");
-  return listView(list, userId);
+export async function getShoppingList(userId: string, listId: string) {
+  const row = await db.selectFrom("shopping_lists").selectAll().where("id", "=", listId).executeTakeFirst();
+  if (!row) throw new NotFoundError("Shopping list not found");
+  if (row.owner_id !== userId) {
+    const member = await db.selectFrom("shopping_list_members").select("user_id").where("list_id", "=", listId).where("user_id", "=", userId).executeTakeFirst();
+    if (!member) throw new NotFoundError("Shopping list not found");
+  }
+  return listView(row, userId);
 }
 
-export function renameShoppingList(ownerId: string, listId: string, input: unknown) {
-  requireOwner(ownerId, listId);
+export async function renameShoppingList(ownerId: string, listId: string, input: unknown) {
+  await requireOwner(ownerId, listId);
   const { name } = listInput.parse(input);
-  db.update(lists).set({ name, updatedAt: now() }).where(eq(lists.id, listId)).run();
-  announceList(listId);
+  await db.updateTable("shopping_lists").set({ name, updated_at: now() }).where("id", "=", listId).execute();
+  await announceList(listId);
   return getShoppingList(ownerId, listId);
 }
 
-export function deleteShoppingList(ownerId: string, listId: string) {
-  requireOwner(ownerId, listId);
-  const audience = listAudience(listId);
-  db.delete(lists).where(eq(lists.id, listId)).run();
+export async function deleteShoppingList(ownerId: string, listId: string) {
+  await requireOwner(ownerId, listId);
+  const audience = await listAudience(listId);
+  await db.deleteFrom("shopping_lists").where("id", "=", listId).execute();
   publishChange(audience, { listId });
 }
 
-export function listSharing(userId: string, listId: string) {
-  const list = getShoppingList(userId, listId);
-  const owner = currentUser(list.ownerId);
-  const members = db.select({ id: users.id, name: users.name, email: users.email, joinedAt: listMembers.joinedAt })
-    .from(listMembers).innerJoin(users, eq(users.id, listMembers.userId)).where(eq(listMembers.listId, listId)).orderBy(listMembers.joinedAt).all();
+export async function listSharing(userId: string, listId: string) {
+  const list = await getShoppingList(userId, listId);
+  const owner = await currentUser(list.ownerId);
+  const members = await db.selectFrom("shopping_list_members as m").innerJoin("user as u", "u.id", "m.user_id")
+    .select(["u.id", "u.name", "u.email", "m.joined_at as joinedAt"]).where("m.list_id", "=", listId).orderBy("m.joined_at").execute();
   const invitations = list.ownerId === userId
-    ? db.select({ id: listInvitations.id, email: listInvitations.email, createdAt: listInvitations.createdAt }).from(listInvitations).where(eq(listInvitations.listId, listId)).orderBy(listInvitations.createdAt).all()
+    ? (await db.selectFrom("shopping_list_invitations").selectAll().where("list_id", "=", listId).orderBy("created_at").execute())
+      .map((row) => ({ id: row.id, email: row.email, createdAt: row.created_at }))
     : [];
   return { owner: { id: owner.id, name: owner.name, email: owner.email }, members, invitations };
 }
 
-export function inviteToList(userId: string, listId: string, input: unknown) {
-  const list = requireOwner(userId, listId);
+export async function inviteToList(userId: string, listId: string, input: unknown) {
+  const list = await requireOwner(userId, listId);
   const { email } = listInviteInput.parse(input);
-  const owner = currentUser(userId);
+  const owner = await currentUser(userId);
   if (email === owner.email.toLowerCase()) throw new ConflictError("You already own this list");
-  const invitedUser = db.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${email}`).get();
-  if (invitedUser && db.select().from(listMembers).where(and(eq(listMembers.listId, listId), eq(listMembers.userId, invitedUser.id))).get()) throw new ConflictError("This person already has access");
-  if (db.select().from(listInvitations).where(and(eq(listInvitations.listId, listId), eq(listInvitations.email, email))).get()) throw new ConflictError("An invitation is already pending");
-  const invitation = { id: randomUUID(), listId: list.id, email, invitedBy: userId, createdAt: now() };
-  db.insert(listInvitations).values(invitation).run();
-  announceList(listId, invitedUser ? [invitedUser.id] : []);
-  return { id: invitation.id, email: invitation.email, createdAt: invitation.createdAt };
+  const invitedUser = await userIdForEmail(email);
+  if (invitedUser && await db.selectFrom("shopping_list_members").select("user_id").where("list_id", "=", listId).where("user_id", "=", invitedUser).executeTakeFirst()) throw new ConflictError("This person already has access");
+  if (await db.selectFrom("shopping_list_invitations").select("id").where("list_id", "=", listId).where("email", "=", email).executeTakeFirst()) throw new ConflictError("An invitation is already pending");
+  const row = { id: randomUUID(), list_id: list.id, email, invited_by: userId, created_at: now() };
+  await db.insertInto("shopping_list_invitations").values(row).execute();
+  await announceList(listId, invitedUser ? [invitedUser] : []);
+  return { id: row.id, email: row.email, createdAt: row.created_at };
 }
 
-export function revokeInvitation(userId: string, listId: string, invitationId: string) {
-  requireOwner(userId, listId);
-  const invitation = db.select({ email: listInvitations.email }).from(listInvitations).where(and(eq(listInvitations.id, invitationId), eq(listInvitations.listId, listId))).get();
-  const result = db.delete(listInvitations).where(and(eq(listInvitations.id, invitationId), eq(listInvitations.listId, listId))).run();
-  if (!result.changes) throw new NotFoundError("Invitation not found");
-  const invitee = invitation && userIdForEmail(invitation.email);
-  announceList(listId, invitee ? [invitee] : []);
+export async function revokeInvitation(userId: string, listId: string, invitationId: string) {
+  await requireOwner(userId, listId);
+  const invitation = await db.selectFrom("shopping_list_invitations").select("email").where("id", "=", invitationId).where("list_id", "=", listId).executeTakeFirst();
+  if (!invitation) throw new NotFoundError("Invitation not found");
+  await db.deleteFrom("shopping_list_invitations").where("id", "=", invitationId).where("list_id", "=", listId).execute();
+  const invitee = await userIdForEmail(invitation.email);
+  await announceList(listId, invitee ? [invitee] : []);
 }
 
-export function listInvitationsForUser(userId: string) {
-  const email = currentUser(userId).email.toLowerCase();
-  return db.select({ id: listInvitations.id, listId: lists.id, listName: lists.name, invitedByName: users.name, createdAt: listInvitations.createdAt })
-    .from(listInvitations).innerJoin(lists, eq(lists.id, listInvitations.listId)).innerJoin(users, eq(users.id, listInvitations.invitedBy))
-    .where(eq(listInvitations.email, email)).orderBy(desc(listInvitations.createdAt)).all();
+export async function listInvitationsForUser(userId: string) {
+  const email = (await currentUser(userId)).email.toLowerCase();
+  return db.selectFrom("shopping_list_invitations as i")
+    .innerJoin("shopping_lists as l", "l.id", "i.list_id")
+    .innerJoin("user as u", "u.id", "i.invited_by")
+    .select(["i.id", "l.id as listId", "l.name as listName", "u.name as invitedByName", "i.created_at as createdAt"])
+    .where("i.email", "=", email).orderBy("i.created_at", "desc").execute();
 }
 
-const invitationForUser = (userId: string, invitationId: string) => {
-  const email = currentUser(userId).email.toLowerCase();
-  const invitation = db.select().from(listInvitations).where(and(eq(listInvitations.id, invitationId), eq(listInvitations.email, email))).get();
+const invitationForUser = async (userId: string, invitationId: string) => {
+  const email = (await currentUser(userId)).email.toLowerCase();
+  const invitation = await db.selectFrom("shopping_list_invitations").selectAll().where("id", "=", invitationId).where("email", "=", email).executeTakeFirst();
   if (!invitation) throw new NotFoundError("Invitation not found");
   return invitation;
 };
 
-export function acceptInvitation(userId: string, invitationId: string) {
-  const invitation = invitationForUser(userId, invitationId);
-  db.transaction((tx) => {
-    tx.insert(listMembers).values({ listId: invitation.listId, userId, joinedAt: now() }).onConflictDoNothing().run();
-    tx.delete(listInvitations).where(eq(listInvitations.id, invitationId)).run();
+export async function acceptInvitation(userId: string, invitationId: string) {
+  const invitation = await invitationForUser(userId, invitationId);
+  await db.transaction().execute(async (trx) => {
+    await trx.insertInto("shopping_list_members").values({ list_id: invitation.list_id, user_id: userId, joined_at: now() })
+      .onConflict((oc) => oc.columns(["list_id", "user_id"]).doNothing()).execute();
+    await trx.deleteFrom("shopping_list_invitations").where("id", "=", invitationId).execute();
   });
-  announceList(invitation.listId, [userId]);
-  return getShoppingList(userId, invitation.listId);
+  await announceList(invitation.list_id, [userId]);
+  return getShoppingList(userId, invitation.list_id);
 }
 
-export function declineInvitation(userId: string, invitationId: string) {
-  const invitation = invitationForUser(userId, invitationId);
-  db.delete(listInvitations).where(eq(listInvitations.id, invitationId)).run();
-  announceList(invitation.listId, [userId]);
+export async function declineInvitation(userId: string, invitationId: string) {
+  const invitation = await invitationForUser(userId, invitationId);
+  await db.deleteFrom("shopping_list_invitations").where("id", "=", invitationId).execute();
+  await announceList(invitation.list_id, [userId]);
 }
 
-export function removeMember(userId: string, listId: string, memberId: string) {
-  requireOwner(userId, listId);
-  const result = db.delete(listMembers).where(and(eq(listMembers.listId, listId), eq(listMembers.userId, memberId))).run();
-  if (!result.changes) throw new NotFoundError("Member not found");
-  announceList(listId, [memberId]);
+export async function removeMember(userId: string, listId: string, memberId: string) {
+  await requireOwner(userId, listId);
+  const result = await db.deleteFrom("shopping_list_members").where("list_id", "=", listId).where("user_id", "=", memberId).executeTakeFirstOrThrow();
+  if (!result.numDeletedRows) throw new NotFoundError("Member not found");
+  await announceList(listId, [memberId]);
 }
 
-export function leaveList(userId: string, listId: string) {
-  const list = getShoppingList(userId, listId);
+export async function leaveList(userId: string, listId: string) {
+  const list = await getShoppingList(userId, listId);
   if (list.ownerId === userId) throw new ConflictError("The owner cannot leave the list");
-  db.delete(listMembers).where(and(eq(listMembers.listId, listId), eq(listMembers.userId, userId))).run();
-  announceList(listId, [userId]);
+  await db.deleteFrom("shopping_list_members").where("list_id", "=", listId).where("user_id", "=", userId).execute();
+  await announceList(listId, [userId]);
 }
 
-export function listShoppingItems(ownerId: string, listId: string, archived = false) {
-  getShoppingList(ownerId, listId);
-  return db.select().from(items).where(and(eq(items.listId, listId), archived ? isNotNull(items.archivedAt) : isNull(items.archivedAt))).orderBy(items.createdAt).all();
+export async function listShoppingItems(userId: string, listId: string, archived = false) {
+  await getShoppingList(userId, listId);
+  const rows = await db.selectFrom("shopping_items").selectAll().where("list_id", "=", listId)
+    .where("archived_at", archived ? "is not" : "is", null).orderBy("created_at").execute();
+  return rows.map(itemView);
 }
 
-export function addShoppingItem(ownerId: string, listId: string, input: unknown) {
-  getShoppingList(ownerId, listId);
+export async function addShoppingItem(userId: string, listId: string, input: unknown) {
+  await getShoppingList(userId, listId);
   const parsed = itemInput.parse(input);
+  if (parsed.clientId) {
+    const existing = await db.selectFrom("shopping_items").selectAll().where("id", "=", parsed.clientId).executeTakeFirst();
+    if (existing) {
+      if (existing.list_id !== listId) throw new ConflictError("Item ID is already in use");
+      return itemView(existing);
+    }
+  }
   const date = now();
-  const item = { id: randomUUID(), listId, name: parsed.name, category: parsed.category ?? null, quantity: parsed.quantity ?? null, completedAt: null, archivedAt: null, createdAt: date, updatedAt: date };
-  db.insert(items).values(item).run();
-  db.update(lists).set({ updatedAt: date }).where(eq(lists.id, listId)).run();
-  announceList(listId);
-  return item;
+  const row: ItemRow = { id: parsed.clientId ?? randomUUID(), list_id: listId, name: parsed.name, category: parsed.category ?? null, quantity: parsed.quantity ?? null, completed_at: null, archived_at: null, created_at: date, updated_at: date };
+  await db.insertInto("shopping_items").values(row).execute();
+  await db.updateTable("shopping_lists").set({ updated_at: date }).where("id", "=", listId).execute();
+  await announceList(listId);
+  return itemView(row);
 }
 
-export function getShoppingItem(ownerId: string, listId: string, itemId: string) {
-  getShoppingList(ownerId, listId);
-  const item = db.select().from(items).where(and(eq(items.id, itemId), eq(items.listId, listId))).get();
-  if (!item) throw new NotFoundError("Item not found");
-  return item;
+export async function getShoppingItem(userId: string, listId: string, itemId: string) {
+  await getShoppingList(userId, listId);
+  const row = await db.selectFrom("shopping_items").selectAll().where("id", "=", itemId).where("list_id", "=", listId).executeTakeFirst();
+  if (!row) throw new NotFoundError("Item not found");
+  return itemView(row);
 }
 
-export function updateShoppingItem(ownerId: string, listId: string, itemId: string, input: unknown) {
-  const current = getShoppingItem(ownerId, listId, itemId);
+export async function updateShoppingItem(userId: string, listId: string, itemId: string, input: unknown) {
+  const current = await getShoppingItem(userId, listId, itemId);
   const parsed = itemUpdate.parse(input);
   if (current.archivedAt) throw new ConflictError("Archived items cannot be edited");
   const date = now();
-  db.update(items).set({
+  await db.updateTable("shopping_items").set({
     ...(parsed.name !== undefined ? { name: parsed.name } : {}),
     ...(parsed.category !== undefined ? { category: parsed.category } : {}),
     ...(parsed.quantity !== undefined ? { quantity: parsed.quantity } : {}),
-    ...(parsed.completed !== undefined ? { completedAt: parsed.completed ? current.completedAt ?? date : null } : {}),
-    updatedAt: date,
-  }).where(eq(items.id, itemId)).run();
-  db.update(lists).set({ updatedAt: date }).where(eq(lists.id, listId)).run();
-  announceList(listId);
-  return getShoppingItem(ownerId, listId, itemId);
+    ...(parsed.completed !== undefined ? { completed_at: parsed.completed ? current.completedAt ?? date : null } : {}),
+    updated_at: date,
+  }).where("id", "=", itemId).execute();
+  await db.updateTable("shopping_lists").set({ updated_at: date }).where("id", "=", listId).execute();
+  await announceList(listId);
+  return getShoppingItem(userId, listId, itemId);
 }
 
-export function archiveShoppingItem(ownerId: string, listId: string, itemId: string) {
-  const item = getShoppingItem(ownerId, listId, itemId);
+export async function archiveShoppingItem(userId: string, listId: string, itemId: string) {
+  const item = await getShoppingItem(userId, listId, itemId);
   if (!item.completedAt) throw new ConflictError("Complete an item before archiving it");
   const date = now();
-  db.update(items).set({ archivedAt: date, updatedAt: date }).where(eq(items.id, itemId)).run();
-  announceList(listId);
-  return getShoppingItem(ownerId, listId, itemId);
+  await db.updateTable("shopping_items").set({ archived_at: date, updated_at: date }).where("id", "=", itemId).execute();
+  await announceList(listId);
+  return getShoppingItem(userId, listId, itemId);
 }
 
-export function archiveCompletedItems(userId: string, listId: string) {
-  getShoppingList(userId, listId);
+export async function archiveCompletedItems(userId: string, listId: string) {
+  await getShoppingList(userId, listId);
   const date = now();
-  const result = db.transaction((tx) => {
-    const result = tx.update(items).set({ archivedAt: date, updatedAt: date })
-      .where(and(eq(items.listId, listId), isNull(items.archivedAt), isNotNull(items.completedAt))).run();
-    if (result.changes) tx.update(lists).set({ updatedAt: date }).where(eq(lists.id, listId)).run();
-    return { archived: result.changes };
+  const archived = await db.transaction().execute(async (trx) => {
+    const result = await trx.updateTable("shopping_items").set({ archived_at: date, updated_at: date })
+      .where("list_id", "=", listId).where("archived_at", "is", null).where("completed_at", "is not", null).executeTakeFirstOrThrow();
+    if (result.numUpdatedRows) await trx.updateTable("shopping_lists").set({ updated_at: date }).where("id", "=", listId).execute();
+    return Number(result.numUpdatedRows);
   });
-  if (result.archived) announceList(listId);
-  return result;
+  if (archived) await announceList(listId);
+  return { archived };
 }
 
-export function restoreShoppingItem(ownerId: string, listId: string, itemId: string) {
-  getShoppingItem(ownerId, listId, itemId);
-  db.update(items).set({ archivedAt: null, updatedAt: now() }).where(eq(items.id, itemId)).run();
-  announceList(listId);
-  return getShoppingItem(ownerId, listId, itemId);
+export async function restoreShoppingItem(userId: string, listId: string, itemId: string) {
+  await getShoppingItem(userId, listId, itemId);
+  await db.updateTable("shopping_items").set({ archived_at: null, updated_at: now() }).where("id", "=", itemId).execute();
+  await announceList(listId);
+  return getShoppingItem(userId, listId, itemId);
 }
 
-export function deleteShoppingItem(ownerId: string, listId: string, itemId: string) {
-  getShoppingItem(ownerId, listId, itemId);
-  db.delete(items).where(eq(items.id, itemId)).run();
-  db.update(lists).set({ updatedAt: now() }).where(eq(lists.id, listId)).run();
-  announceList(listId);
+export async function deleteShoppingItem(userId: string, listId: string, itemId: string) {
+  await getShoppingItem(userId, listId, itemId);
+  await db.deleteFrom("shopping_items").where("id", "=", itemId).execute();
+  await db.updateTable("shopping_lists").set({ updated_at: now() }).where("id", "=", listId).execute();
+  await announceList(listId);
 }
 
-export function deleteArchivedItems(ownerId: string, listId: string) {
-  getShoppingList(ownerId, listId);
-  const result = db.delete(items).where(and(eq(items.listId, listId), isNotNull(items.archivedAt))).run();
-  if (result.changes) db.update(lists).set({ updatedAt: now() }).where(eq(lists.id, listId)).run();
-  if (result.changes) announceList(listId);
-  return { deleted: result.changes };
+export async function deleteArchivedItems(userId: string, listId: string) {
+  await getShoppingList(userId, listId);
+  const result = await db.deleteFrom("shopping_items").where("list_id", "=", listId).where("archived_at", "is not", null).executeTakeFirstOrThrow();
+  const deleted = Number(result.numDeletedRows);
+  if (deleted) {
+    await db.updateTable("shopping_lists").set({ updated_at: now() }).where("id", "=", listId).execute();
+    await announceList(listId);
+  }
+  return { deleted };
 }
