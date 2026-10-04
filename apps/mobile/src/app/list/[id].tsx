@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { ActionSheetIOS, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActionSheetIOS, Alert, LayoutAnimation, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
@@ -95,6 +95,7 @@ export function ShoppingListView({ archived = false }: { archived?: boolean }) {
       if (targetArchived === sourceArchived && optimistic) {
         queryClient.setQueryData<ShoppingItem[]>(sourceKey, (current) => withItem(current, optimistic));
       } else {
+        if (targetArchived === null) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
         queryClient.setQueryData<ShoppingItem[]>(sourceKey, (current) => withoutItem(current, item.id));
         if (targetKey && optimistic) queryClient.setQueryData<ShoppingItem[]>(targetKey, (current) => withItem(current, optimistic));
       }
@@ -104,6 +105,7 @@ export function ShoppingListView({ archived = false }: { archived?: boolean }) {
       return true;
     } catch (error) {
       if (targetKey && targetArchived !== sourceArchived) queryClient.setQueryData<ShoppingItem[]>(targetKey, (current) => withoutItem(current, item.id));
+      if (targetArchived === null) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       queryClient.setQueryData<ShoppingItem[]>(sourceKey, (current) => withItem(current, item));
       Alert.alert(errorTitle, error instanceof Error ? error.message : "Please try again.");
       return false;
