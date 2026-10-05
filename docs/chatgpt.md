@@ -1,11 +1,11 @@
 # Use Shoppy in ChatGPT mobile
 
-Shoppy exposes an authenticated MCP endpoint at `https://shoppy.example.com/mcp`. The server supports OAuth account linking for ChatGPT. Shoppy accounts are still created by the server administrator; OAuth does not enable public signup.
+Shoppy exposes an authenticated MCP endpoint at your public HTTPS URL, such as `https://shoppy.example.com/mcp`. The server supports OAuth account linking for ChatGPT. Shoppy accounts are still created by the server administrator; OAuth does not enable public signup.
 
 ## Connect your account
 
 1. In ChatGPT on the web, enable **Developer mode** in **Settings → Security and login**.
-2. Open **Plugins**, select **+**, and add `https://shoppy.example.com/mcp` as a Streamable HTTP MCP server. Name it **Shoppy**.
+2. Open **Plugins**, select **+**, and add your public HTTPS MCP URL as a Streamable HTTP MCP server. Name it **Shoppy**.
 3. When ChatGPT asks to connect, sign in with your Shoppy email and password and approve access to your shopping lists.
 4. In the ChatGPT mobile app, open a new chat, select the Shoppy plugin, and ask, for example, “What is on my shopping list?” or “Add milk to my shopping list.”
 

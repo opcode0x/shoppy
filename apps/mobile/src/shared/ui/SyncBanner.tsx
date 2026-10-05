@@ -1,24 +1,26 @@
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import * as Network from "expo-network";
-import { useOfflineStatus } from "../lib/OfflineDataProvider";
-import { usePalette } from "../ui/theme";
+import { useOfflineStatus } from "../../lib/OfflineDataProvider";
+import { usePalette } from "../design-system/theme";
+import { useTranslation } from "react-i18next";
 
 export function SyncBanner() {
   const colors = usePalette();
+  const { t } = useTranslation();
   const { pending, syncing, error, retry, discard } = useOfflineStatus();
   const network = Network.useNetworkState();
   const offline = network.isConnected === false || network.isInternetReachable === false;
   if (!pending && !offline) return null;
-  const title = error ? "Sync needs attention" : syncing ? `Syncing ${pending} change${pending === 1 ? "" : "s"}…` : pending ? `${pending} change${pending === 1 ? "" : "s"} waiting to sync` : "Offline · showing saved lists";
-  const details = () => Alert.alert(title, error ?? (offline ? "Your shopping changes are saved on this iPhone and will sync when the server is reachable." : "Your shopping changes are saved on this iPhone."), [
-    { text: "Close" },
-    ...(pending ? [{ text: "Retry now", onPress: () => void retry() }] : []),
-    ...(error && pending ? [{ text: "Discard changes", style: "destructive" as const, onPress: () => Alert.alert("Discard unsynced changes?", "Changes that have not reached the server will be lost.", [{ text: "Cancel" }, { text: "Discard", style: "destructive", onPress: () => void discard() }]) }] : []),
+  const title = error ? t("sync.attention") : syncing ? t("sync.syncing", { count: pending }) : pending ? t("sync.waiting", { count: pending }) : t("sync.offline");
+  const details = () => Alert.alert(title, error ?? (offline ? t("sync.offlineMessage") : t("sync.savedMessage")), [
+    { text: t("common.close") },
+    ...(pending ? [{ text: t("sync.retry"), onPress: () => void retry() }] : []),
+    ...(error && pending ? [{ text: t("sync.discard"), style: "destructive" as const, onPress: () => Alert.alert(t("sync.discardTitle"), t("sync.discardMessage"), [{ text: t("common.cancel") }, { text: t("sync.discard"), style: "destructive", onPress: () => void discard() }]) }] : []),
   ]);
   return <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={details} style={[styles.banner, { backgroundColor: colors.accentSoft }]}>
     <View style={[styles.dot, { backgroundColor: error ? colors.destructive : colors.accent }]} />
     <Text style={[styles.text, { color: colors.ink }]}>{title}</Text>
-    {pending > 0 && <Text style={[styles.action, { color: colors.accent }]}>Details</Text>}
+    {pending > 0 && <Text style={[styles.action, { color: colors.accent }]}>{t("sync.details")}</Text>}
   </Pressable>;
 }
 

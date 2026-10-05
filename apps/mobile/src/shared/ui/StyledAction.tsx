@@ -1,7 +1,8 @@
 import { Pressable, StyleSheet } from "react-native";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import * as Haptics from "expo-haptics";
-import { usePalette } from "../ui/theme";
+import { usePalette } from "../design-system/theme";
+import { radius } from "../design-system/tokens";
 
 export function StyledAction({ symbol, label, onPress }: { symbol: SymbolViewProps["name"]; label: string; onPress: () => void }) {
   const colors = usePalette();
@@ -10,4 +11,4 @@ export function StyledAction({ symbol, label, onPress }: { symbol: SymbolViewPro
   </Pressable>;
 }
 
-const styles = StyleSheet.create({ button: { width: 44, height: 44, borderRadius: 16, alignItems: "center", justifyContent: "center" } });
+const styles = StyleSheet.create({ button: { width: 44, height: 44, borderRadius: radius.control, alignItems: "center", justifyContent: "center" } });

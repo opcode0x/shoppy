@@ -1,7 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { ShoppingItem } from "@shoppy/shared";
 
-export type QueuedChange = { id: string; method: string; path: string; body?: string; listId: string };
+export type QueuedChange = {
+  id: string;
+  listId: string;
+  procedure: "addItem" | "updateItem" | "deleteItem" | "deleteArchived" | "archiveItem" | "archiveCompleted" | "restoreItem";
+  /** Serialized tRPC input. Kept untyped to allow queued operations to survive app upgrades. */
+  input: Record<string, any>;
+};
 type QueueFile = { read: () => Promise<string | null>; write: (value: string) => Promise<void>; remove: () => Promise<void> };
 type Status = { pending: number; syncing: boolean; error: string | null };
 
@@ -19,7 +25,7 @@ export class OfflineQueue {
     if (saved) {
       try {
         const parsed = JSON.parse(saved) as QueuedChange[];
-        if (Array.isArray(parsed)) this.changes = parsed.filter((change) => !!change.id && !!change.path && !!change.listId);
+        if (Array.isArray(parsed)) this.changes = parsed.filter((change): change is QueuedChange => !!change && typeof change.id === "string" && typeof change.listId === "string" && typeof change.procedure === "string" && !!change.input);
       } catch { this.blocked = true; this.update({ error: "Saved changes could not be read. Keep this app installed and contact the server administrator." }); }
     }
     this.update({ pending: this.changes.length });
@@ -38,32 +44,28 @@ export class OfflineQueue {
       const active = this.queryClient.getQueryData<ShoppingItem[]>(activeKey);
       const archived = this.queryClient.getQueryData<ShoppingItem[]>(archivedKey);
       if (!active && !archived) continue;
-      const base = `/api/lists/${change.listId}/items`;
-      const body = change.body ? JSON.parse(change.body) as Record<string, unknown> : {};
+      const body = change.input.input as Record<string, unknown> | undefined ?? change.input;
+      const itemId = typeof change.input.itemId === "string" ? change.input.itemId : "";
       const setActive = (items: ShoppingItem[]) => this.queryClient.setQueryData(activeKey, items);
       const setArchived = (items: ShoppingItem[]) => this.queryClient.setQueryData(archivedKey, items);
-      if (change.method === "POST" && change.path === base && typeof body.clientId === "string") {
+      if (change.procedure === "addItem" && typeof body.clientId === "string") {
         if (active?.some((item) => item.id === body.clientId)) continue;
-        setActive([...(active ?? []), { id: body.clientId, listId: change.listId, name: String(body.name ?? ""), category: body.category ? String(body.category) : null, quantity: body.quantity ? String(body.quantity) : null, completedAt: null, archivedAt: null, createdAt: now, updatedAt: now }]);
-      } else if (change.method === "PATCH") {
-        const itemId = change.path.slice(base.length + 1);
-        if (active?.some((item) => item.id === itemId)) setActive(active.map((item) => item.id === itemId ? { ...item, ...(body.name !== undefined ? { name: String(body.name) } : {}), ...(body.category !== undefined ? { category: body.category ? String(body.category) : null } : {}), ...(body.quantity !== undefined ? { quantity: body.quantity ? String(body.quantity) : null } : {}), ...(body.completed !== undefined ? { completedAt: body.completed ? item.completedAt ?? now : null } : {}) } : item));
-      } else if (change.method === "POST" && change.path.endsWith("/archive-completed")) {
+        setActive([...(active ?? []), { id: body.clientId, listId: change.listId, name: String(body.name ?? ""), category: body.category ? String(body.category) : null, description: String(body.description ?? body.quantity ?? "") || null, completedAt: null, archivedAt: null, createdAt: now, updatedAt: now }]);
+      } else if (change.procedure === "updateItem") {
+        if (active?.some((item) => item.id === itemId)) setActive(active.map((item) => item.id === itemId ? { ...item, ...(body.name !== undefined ? { name: String(body.name) } : {}), ...(body.category !== undefined ? { category: body.category ? String(body.category) : null } : {}), ...((body.description !== undefined || body.quantity !== undefined) ? { description: String(body.description ?? body.quantity ?? "") || null } : {}), ...(body.completed !== undefined ? { completedAt: body.completed ? item.completedAt ?? now : null } : {}) } : item));
+      } else if (change.procedure === "archiveCompleted") {
         const moving = (active ?? []).filter((item) => !!item.completedAt);
         setActive((active ?? []).filter((item) => !item.completedAt));
         setArchived([...(archived ?? []).filter((item) => !moving.some((moved) => moved.id === item.id)), ...moving.map((item) => ({ ...item, archivedAt: item.archivedAt ?? now }))]);
-      } else if (change.method === "POST" && change.path.endsWith("/archive")) {
-        const itemId = change.path.slice(base.length + 1, -"/archive".length);
+      } else if (change.procedure === "archiveItem") {
         const item = active?.find((entry) => entry.id === itemId);
         if (item) { setActive(active!.filter((entry) => entry.id !== itemId)); setArchived([...(archived ?? []).filter((entry) => entry.id !== itemId), { ...item, archivedAt: now }]); }
-      } else if (change.method === "POST" && change.path.endsWith("/restore")) {
-        const itemId = change.path.slice(base.length + 1, -"/restore".length);
+      } else if (change.procedure === "restoreItem") {
         const item = archived?.find((entry) => entry.id === itemId);
         if (item) { setArchived(archived!.filter((entry) => entry.id !== itemId)); setActive([...(active ?? []).filter((entry) => entry.id !== itemId), { ...item, archivedAt: null }]); }
-      } else if (change.method === "DELETE" && change.path === `${base}/archived`) {
+      } else if (change.procedure === "deleteArchived") {
         setArchived([]);
-      } else if (change.method === "DELETE") {
-        const itemId = change.path.slice(base.length + 1);
+      } else if (change.procedure === "deleteItem") {
         if (active) setActive(active.filter((item) => item.id !== itemId));
         if (archived) setArchived(archived.filter((item) => item.id !== itemId));
       }

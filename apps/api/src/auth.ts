@@ -19,7 +19,7 @@ export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
   trustedOrigins: ["shoppy://", ...extraOrigins, ...(process.env.NODE_ENV === "development" ? ["exp://", "exp://**"] : [])],
   emailAndPassword: { enabled: true },
-  // Cloudflare supplies the public scheme. Keep the local HTTP origin usable for Expo Go.
+  // Honor the forwarded scheme from a reverse proxy while allowing local Expo Go connections.
   advanced: { trustedProxyHeaders: true, ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
   rateLimit: { enabled: true },
   plugins: [bearer(), expo(), ...(mcpOAuthEnabled ? [jwt(), mcp({

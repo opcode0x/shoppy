@@ -2,21 +2,24 @@ import { type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
-import { usePalette } from "../ui/theme";
+import { usePalette } from "../design-system/theme";
+import { useTranslation } from "react-i18next";
 
-export function FormSheet({ visible, title, action = "Save", canSave = true, saving = false, onClose, onSave, children }: {
+export function FormSheet({ visible, title, action, canSave = true, saving = false, onClose, onSave, children }: {
   visible: boolean; title: string; action?: string; canSave?: boolean; saving?: boolean;
   onClose: () => void; onSave: () => void; children: ReactNode;
 }) {
   const colors = usePalette();
+  const { t } = useTranslation();
+  const actionLabel = action ?? t("form.save");
   return <Modal visible={visible} presentationStyle="pageSheet" animationType="slide" onRequestClose={onClose}>
     <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]} edges={["top", "bottom"]}>
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={[styles.header, { borderBottomColor: colors.line }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={onClose} style={({ pressed }) => [styles.headerButton, { backgroundColor: pressed ? colors.accentSoft : "transparent", transform: [{ scale: pressed ? 0.94 : 1 }] }]}><Text style={[styles.link, { color: colors.accent }]}>Cancel</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("form.cancel")} onPress={onClose} style={({ pressed }) => [styles.headerButton, { backgroundColor: pressed ? colors.accentSoft : "transparent", transform: [{ scale: pressed ? 0.94 : 1 }] }]}><Text style={[styles.link, { color: colors.accent }]}>{t("form.cancel")}</Text></Pressable>
           <Text style={[styles.title, { color: colors.ink }]}>{title}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={action} disabled={!canSave || saving} onPressIn={() => void Haptics.selectionAsync()} onPress={onSave} style={({ pressed }) => [styles.headerButton, { backgroundColor: pressed && canSave && !saving ? colors.accentSoft : "transparent", transform: [{ scale: pressed && canSave && !saving ? 0.94 : 1 }] }]}>
-            <Text style={[styles.link, styles.save, { color: canSave && !saving ? colors.accent : colors.tertiary }]}>{saving ? "Saving" : action}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={actionLabel} disabled={!canSave || saving} onPressIn={() => void Haptics.selectionAsync()} onPress={onSave} style={({ pressed }) => [styles.headerButton, { backgroundColor: pressed && canSave && !saving ? colors.accentSoft : "transparent", transform: [{ scale: pressed && canSave && !saving ? 0.94 : 1 }] }]}>
+            <Text style={[styles.link, styles.save, { color: canSave && !saving ? colors.accent : colors.tertiary }]}>{saving ? t("form.saving") : actionLabel}</Text>
           </Pressable>
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>{children}</ScrollView>

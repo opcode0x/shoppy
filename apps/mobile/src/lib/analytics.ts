@@ -5,13 +5,13 @@ import Aptabase, { trackEvent } from "@aptabase/react-native";
 const consentKey = "shoppy_analytics_consent";
 const appKey = process.env.EXPO_PUBLIC_APTABASE_KEY?.trim();
 const host = process.env.EXPO_PUBLIC_APTABASE_HOST?.trim();
-export const analyticsConfigured = !!appKey && !!host;
+export const analyticsConfigured = !!appKey && (!appKey.startsWith("A-SH-") || !!host);
 let enabled = false;
 let started = false;
 
 function start() {
   if (!analyticsConfigured || !enabled || started) return;
-  Aptabase.init(appKey!, { host, appVersion: Constants.expoConfig?.version ?? "unknown" });
+  Aptabase.init(appKey!, { ...(host ? { host } : {}), appVersion: Constants.expoConfig?.version ?? "unknown" });
   started = true;
   trackEvent("app_opened");
 }

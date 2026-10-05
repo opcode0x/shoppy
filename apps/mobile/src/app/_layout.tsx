@@ -7,8 +7,9 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ServerProvider, useServer } from "../lib/ServerProvider";
 import { OfflineDataProvider } from "../lib/OfflineDataProvider";
 import { useLiveChanges } from "../lib/useLiveChanges";
-import { usePalette } from "../ui/theme";
+import { usePalette } from "../shared/design-system/theme";
 import { loadAnalyticsConsent } from "../lib/analytics";
+import "../i18n";
 
 const queryClient = new QueryClient();
 
@@ -21,6 +22,7 @@ function SignedInNavigation({ client, url, userId }: { client: ReturnType<typeof
     <Stack.Screen name="list/[id]" options={{ headerShown: false }} />
     <Stack.Screen name="list/[id]/sharing" options={{ headerShown: false }} />
     <Stack.Screen name="list/[id]/archived" options={{ headerShown: false }} />
+    <Stack.Screen name="invite/[token]" options={{ headerShown: false }} />
     <Stack.Protected guard={false}><Stack.Screen name="sign-in" /></Stack.Protected>
   </Stack>;
 }
@@ -32,10 +34,11 @@ function ConfiguredNavigation() {
     <SignedInNavigation client={client} url={url} userId={session.user.id} />
   </OfflineDataProvider>;
   return <Stack screenOptions={{ headerShown: false }}>
+    <Stack.Screen name="sign-in" />
+    <Stack.Screen name="invite/[token]" />
     <Stack.Protected guard={false}>
       <Stack.Screen name="index" /><Stack.Screen name="account" /><Stack.Screen name="list/[id]" /><Stack.Screen name="list/[id]/sharing" /><Stack.Screen name="list/[id]/archived" />
     </Stack.Protected>
-    <Stack.Screen name="sign-in" />
   </Stack>;
 }
 
@@ -47,6 +50,8 @@ function AppNavigation() {
     <ThemeProvider value={mode === "dark" ? DarkTheme : DefaultTheme}>
       <StatusBar style="auto" />
       {hasServer ? <ConfiguredNavigation /> : <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="sign-in" />
+        <Stack.Screen name="invite/[token]" />
         <Stack.Protected guard={false}>
           <Stack.Screen name="index" />
           <Stack.Screen name="account" />
@@ -54,7 +59,6 @@ function AppNavigation() {
           <Stack.Screen name="list/[id]/sharing" />
           <Stack.Screen name="list/[id]/archived" />
         </Stack.Protected>
-        <Stack.Screen name="sign-in" />
       </Stack>}
     </ThemeProvider>
   </QueryClientProvider></GestureHandlerRootView>;

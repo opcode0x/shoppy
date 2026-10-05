@@ -50,6 +50,67 @@ test("public signup is disabled while locally created accounts can sign in", asy
   assert.equal(lists.status, 200);
 });
 
+test("tRPC uses the same authenticated shopping service as the REST API", async () => {
+  const cookie = await createUserAndSignIn("tRPC User", "trpc@example.test", "a-strong-test-password");
+  const created = await request("/trpc/createList?batch=1", {
+    method: "POST",
+    headers: { Cookie: cookie },
+    body: json({ 0: { name: "Typed list", icon: "basket.fill" } }),
+  });
+  assert.equal(created.status, 200, await created.clone().text());
+  const body = await created.json() as Array<{ result: { data: { name: string } } }>;
+  assert.ok(body[0]?.result.data, JSON.stringify(body));
+  assert.equal(body[0]?.result.data.name, "Typed list");
+  const lists = await request("/api/lists", { headers: { Cookie: cookie } });
+  assert.equal((await lists.json() as Array<{ name: string }>)[0]?.name, "Typed list");
+});
+
+test("share links require owner control and explicit acceptance, and can be revoked", async () => {
+  const owner = await createUserAndSignIn("Link Owner", "link-owner@example.test", "a-strong-test-password");
+  const recipient = await createUserAndSignIn("Link Recipient", "link-recipient@example.test", "a-strong-test-password");
+  const later = await createUserAndSignIn("Later Recipient", "link-later@example.test", "a-strong-test-password");
+  const created = await request("/api/lists", { method: "POST", headers: { Cookie: owner }, body: json({ name: "Shared by link" }) });
+  assert.equal(created.status, 201);
+  const list = await created.json() as { id: string };
+  const unauthorized = await request(`/api/lists/${list.id}/share-link`, { method: "POST" });
+  assert.equal(unauthorized.status, 401);
+  const nonOwner = await request(`/api/lists/${list.id}/share-link`, { method: "POST", headers: { Cookie: recipient } });
+  assert.equal(nonOwner.status, 404);
+  const createdLink = await request(`/api/lists/${list.id}/share-link`, { method: "POST", headers: { Cookie: owner } });
+  assert.equal(createdLink.status, 201);
+  const link = await createdLink.json() as { token: string };
+  assert.match(link.token, /^[0-9a-f]{64}$/);
+  const landing = await request(`/invite/${link.token}`);
+  assert.equal(landing.status, 200);
+  assert.match(await landing.text(), new RegExp(`shoppy:///invite/${link.token}`));
+  assert.equal(landing.headers.get("cache-control"), "no-store");
+  const again = await request(`/api/lists/${list.id}/share-link`, { method: "POST", headers: { Cookie: owner } });
+  assert.equal((await again.json() as { token: string }).token, link.token);
+  const sharing = await request(`/api/lists/${list.id}/sharing`, { headers: { Cookie: owner } });
+  assert.equal((await sharing.json() as { shareLink: { token: string } }).shareLink.token, link.token);
+  const privateSharing = await request(`/api/lists/${list.id}/sharing`, { headers: { Cookie: recipient } });
+  assert.equal(privateSharing.status, 404);
+  const preview = await request(`/api/share-links/${link.token}`, { headers: { Cookie: recipient } });
+  assert.deepEqual(await preview.json(), { listId: list.id, listName: "Shared by link", invitedByName: "Link Owner", alreadyJoined: false });
+  const before = await request(`/api/lists/${list.id}`, { headers: { Cookie: recipient } });
+  assert.equal(before.status, 404);
+  const accepted = await request(`/api/share-links/${link.token}/accept`, { method: "POST", headers: { Cookie: recipient } });
+  assert.equal(accepted.status, 200);
+  assert.equal((await accepted.json() as { role: string }).role, "member");
+  const repeat = await request(`/api/share-links/${link.token}/accept`, { method: "POST", headers: { Cookie: recipient } });
+  assert.equal(repeat.status, 200);
+  const memberSharing = await request(`/api/lists/${list.id}/sharing`, { headers: { Cookie: recipient } });
+  assert.equal((await memberSharing.json() as { shareLink: unknown }).shareLink, null);
+  const nonOwnerRevoke = await request(`/api/lists/${list.id}/share-link`, { method: "DELETE", headers: { Cookie: recipient } });
+  assert.equal(nonOwnerRevoke.status, 403);
+  const revoked = await request(`/api/lists/${list.id}/share-link`, { method: "DELETE", headers: { Cookie: owner } });
+  assert.equal(revoked.status, 204);
+  const invalid = await request(`/api/share-links/${link.token}/accept`, { method: "POST", headers: { Cookie: later } });
+  assert.equal(invalid.status, 404);
+  const stillMember = await request(`/api/lists/${list.id}`, { headers: { Cookie: recipient } });
+  assert.equal(stillMember.status, 200);
+});
+
 test("MCP advertises OAuth discovery and challenges unauthenticated clients", async () => {
   const resource = await request("/.well-known/oauth-protected-resource");
   assert.equal(resource.status, 200);
@@ -69,12 +130,15 @@ test("MCP advertises OAuth discovery and challenges unauthenticated clients", as
 });
 
 test("OAuth authorization code grants an MCP token for the signed-in Shoppy user", async () => {
-  const mcpResult = async (response: Response) => {
+  const mcpEnvelope = async (response: Response) => {
     const body = await response.text();
     const data = response.headers.get("content-type")?.includes("text/event-stream")
       ? body.split("\n").filter((line) => line.startsWith("data: ")).at(-1)?.slice(6)
       : body;
-    return JSON.parse(data ?? "null") as { result: { content: Array<{ text: string }> } };
+    return JSON.parse(data ?? "null") as { result: Record<string, any> };
+  };
+  const mcpResult = async (response: Response) => {
+    return await mcpEnvelope(response) as { result: { content: Array<{ text: string }> } };
   };
   const cookie = await createUserAndSignIn("OAuth Tester", "oauth@example.test", "a-strong-test-password");
   const createClient = await request("/api/auth/oauth2/register", {
@@ -147,6 +211,25 @@ test("OAuth authorization code grants an MCP token for the signed-in Shoppy user
     body: json({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1" } } }),
   });
   assert.equal(mcp.status, 200, await mcp.clone().text());
+  const initialized = await mcpEnvelope(mcp);
+  assert.equal(initialized.result.serverInfo.title, "Shoppy");
+  assert.equal(initialized.result.serverInfo.icons[0].src, `${baseURL}/mcp-icon.png`);
+  const icon = await request("/mcp-icon.png");
+  assert.equal(icon.status, 200);
+  assert.match(icon.headers.get("content-type") ?? "", /image\/png/);
+  const toolsResponse = await request("/mcp", {
+    method: "POST", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json, text/event-stream" },
+    body: json({ jsonrpc: "2.0", id: 4, method: "tools/list" }),
+  });
+  assert.equal(toolsResponse.status, 200, await toolsResponse.clone().text());
+  const tools = (await mcpEnvelope(toolsResponse)).result.tools as Array<{ name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean } }>;
+  for (const name of ["list_shopping_lists", "list_invitations", "list_sharing", "list_items"]) {
+    assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, true, name);
+  }
+  for (const [name, destructive] of [["add_items", false], ["archive_items", true], ["delete_items", true]] as const) {
+    assert.deepEqual(tools.find((tool) => tool.name === name)?.annotations, { readOnlyHint: false, destructiveHint: destructive, openWorldHint: false }, name);
+  }
+  assert.notEqual(tools.find((tool) => tool.name === "delete_item")?.annotations?.readOnlyHint, true);
   const createList = await request("/mcp", {
     method: "POST", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json, text/event-stream" },
     body: json({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "create_shopping_list", arguments: { name: "OAuth groceries" } } }),
@@ -162,6 +245,49 @@ test("OAuth authorization code grants an MCP token for the signed-in Shoppy user
   assert.equal(addItem.status, 200, await addItem.clone().text());
   const added = await mcpResult(addItem);
   assert.equal((JSON.parse(added.result.content[0].text) as { name: string }).name, "Milk");
+  const callBatch = async (name: string, args: unknown) => {
+    const response = await request("/mcp", {
+      method: "POST", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json, text/event-stream" },
+      body: json({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name, arguments: args } }),
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    const envelope = await mcpResult(response);
+    return JSON.parse(envelope.result.content[0].text) as any;
+  };
+  const batch = await callBatch("add_items", { listId: list.id, items: [{ name: "Eggs" }, { name: "Bread", category: "Bakery" }] }) as Array<{ id: string }>;
+  assert.equal(batch.length, 2);
+  const completed = await request(`/api/lists/${list.id}/items/${batch[0].id}`, { method: "PATCH", headers: { Cookie: cookie }, body: json({ completed: true }) });
+  assert.equal(completed.status, 200);
+  const archived = await callBatch("archive_items", { listId: list.id, itemIds: [batch[0].id] }) as Array<{ archivedAt: string | null }>;
+  assert.ok(archived[0].archivedAt);
+  assert.deepEqual(await callBatch("delete_items", { listId: list.id, itemIds: [batch[0].id, batch[1].id] }), { deleted: 2 });
+});
+
+test("REST batch operations validate all item IDs before changing a list", async () => {
+  const cookie = await createUserAndSignIn("Batch User", "batch@example.test", "a-strong-test-password");
+  const created = await request("/api/lists", { method: "POST", headers: { Cookie: cookie }, body: json({ name: "Batch list" }) });
+  const list = await created.json() as { id: string };
+  const url = `/api/lists/${list.id}/items`;
+  const add = await request(`${url}/batch`, { method: "POST", headers: { Cookie: cookie }, body: json({ items: [{ name: "Apples" }, { name: "Pears" }] }) });
+  assert.equal(add.status, 201, await add.clone().text());
+  const items = await add.json() as Array<{ id: string }>;
+  assert.equal(items.length, 2);
+  const badAdd = await request(`${url}/batch`, { method: "POST", headers: { Cookie: cookie }, body: json({ items: [{ name: "Plums" }, { name: "" }] }) });
+  assert.equal(badAdd.status, 400);
+  const afterBadAdd = await request(url, { headers: { Cookie: cookie } });
+  assert.equal((await afterBadAdd.json() as unknown[]).length, 2);
+  const badArchive = await request(`${url}/batch/archive`, { method: "POST", headers: { Cookie: cookie }, body: json({ itemIds: items.map((item) => item.id) }) });
+  assert.equal(badArchive.status, 409);
+  const complete = await request(`${url}/${items[0].id}`, { method: "PATCH", headers: { Cookie: cookie }, body: json({ completed: true }) });
+  assert.equal(complete.status, 200);
+  const mixedArchive = await request(`${url}/batch/archive`, { method: "POST", headers: { Cookie: cookie }, body: json({ itemIds: items.map((item) => item.id) }) });
+  assert.equal(mixedArchive.status, 409);
+  const stillActive = await request(url, { headers: { Cookie: cookie } });
+  assert.equal((await stillActive.json() as unknown[]).length, 2);
+  const missingDelete = await request(`${url}/batch/delete`, { method: "POST", headers: { Cookie: cookie }, body: json({ itemIds: [items[0].id, "missing"] }) });
+  assert.equal(missingDelete.status, 404);
+  const remaining = await request(url, { headers: { Cookie: cookie } });
+  assert.equal((await remaining.json() as unknown[]).length, 2);
 });
 
 test("a personal API token works for REST and MCP, then stops after revocation", async () => {
@@ -195,9 +321,16 @@ test("a personal API token works for REST and MCP, then stops after revocation",
   assert.equal(revoke.status, 200);
   const denied = await request("/api/lists", { headers: { Authorization: `Bearer ${created.key}` } });
   assert.equal(denied.status, 401);
-  const createList = await request("/api/lists", { method: "POST", headers: { Cookie: cookie }, body: json({ name: "Shared test" }) });
+  const createList = await request("/api/lists", { method: "POST", headers: { Cookie: cookie }, body: json({ name: "Shared test", icon: "cart.fill" }) });
   assert.equal(createList.status, 201);
-  const sharedList = await createList.json() as { id: string };
+  const sharedList = await createList.json() as { id: string; icon: string | null };
+  assert.equal(sharedList.icon, "cart.fill");
+  const appearance = await request(`/api/lists/${sharedList.id}`, { method: "PATCH", headers: { Cookie: cookie }, body: json({ icon: "cart.fill" }) });
+  assert.equal(appearance.status, 200);
+  const updatedList = await appearance.json() as { icon: string };
+  assert.equal(updatedList.icon, "cart.fill");
+  const refreshedList = await request(`/api/lists/${sharedList.id}`, { headers: { Cookie: cookie } });
+  assert.equal((await refreshedList.json() as { icon: string }).icon, "cart.fill");
   const invite = await request(`/api/lists/${sharedList.id}/invitations`, { method: "POST", headers: { Cookie: cookie }, body: json({ email: "OTHER@EXAMPLE.TEST" }) });
   assert.equal(invite.status, 201);
   const otherBefore = await request("/api/lists", { headers: { Cookie: otherCookie } });
@@ -209,8 +342,13 @@ test("a personal API token works for REST and MCP, then stops after revocation",
   assert.equal((await join.json() as { role: string }).role, "member");
   const forbiddenRename = await request(`/api/lists/${sharedList.id}`, { method: "PATCH", headers: { Cookie: otherCookie }, body: json({ name: "Nope" }) });
   assert.equal(forbiddenRename.status, 403);
-  const addSharedItem = await request(`/api/lists/${sharedList.id}/items`, { method: "POST", headers: { Cookie: otherCookie }, body: json({ name: "Bread" }) });
+  const forbiddenAppearance = await request(`/api/lists/${sharedList.id}`, { method: "PATCH", headers: { Cookie: otherCookie }, body: json({ icon: "cart.fill" }) });
+  assert.equal(forbiddenAppearance.status, 403);
+  const addSharedItem = await request(`/api/lists/${sharedList.id}/items`, { method: "POST", headers: { Cookie: otherCookie }, body: json({ name: "Bread", description: "Sourdough loaf" }) });
   assert.equal(addSharedItem.status, 201);
+  const sharedItem = await addSharedItem.json() as { description: string; quantity: string };
+  assert.equal(sharedItem.description, "Sourdough loaf");
+  assert.equal(sharedItem.quantity, "Sourdough loaf");
   const ownerItems = await request(`/api/lists/${sharedList.id}/items`, { headers: { Cookie: cookie } });
   assert.equal((await ownerItems.json() as unknown[]).length, 1);
   const otherSession = await request("/api/auth/get-session", { headers: { Cookie: otherCookie } });

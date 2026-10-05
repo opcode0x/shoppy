@@ -47,7 +47,8 @@
             "backgroundColor": "#174C3A"
           }
         }
-      ]
+      ],
+      "expo-localization"
     ],
     "web": {
       "favicon": "./assets/favicon.png"

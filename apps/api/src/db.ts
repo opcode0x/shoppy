@@ -3,12 +3,14 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { Kysely, PostgresDialect, SqliteDialect, sql } from "kysely";
 import { Pool } from "pg";
+import type { ShoppingListIcon } from "@shoppy/shared";
 
 type UserRow = { id: string; name: string; email: string };
-type ListRow = { id: string; owner_id: string; name: string; created_at: string; updated_at: string };
+type ListRow = { id: string; owner_id: string; name: string; icon: ShoppingListIcon | null; created_at: string; updated_at: string };
 type ItemRow = { id: string; list_id: string; name: string; category: string | null; quantity: string | null; completed_at: string | null; archived_at: string | null; created_at: string; updated_at: string };
 type MemberRow = { list_id: string; user_id: string; joined_at: string };
 type InvitationRow = { id: string; list_id: string; email: string; invited_by: string; created_at: string };
+type ShareLinkRow = { list_id: string; token: string; created_at: string };
 
 export type ShoppingDatabase = {
   user: UserRow;
@@ -16,6 +18,7 @@ export type ShoppingDatabase = {
   shopping_items: ItemRow;
   shopping_list_members: MemberRow;
   shopping_list_invitations: InvitationRow;
+  shopping_list_share_links: ShareLinkRow;
 };
 
 const connectionString = process.env.DATABASE_URL?.trim();
@@ -34,9 +37,15 @@ export const db = new Kysely<ShoppingDatabase>({ dialect: postgres
 
 export async function prepareDatabase() {
   await sql`CREATE TABLE IF NOT EXISTS shopping_lists (
-    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, name TEXT NOT NULL,
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, name TEXT NOT NULL, icon TEXT,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
   )`.execute(db);
+  if (postgres) {
+    await sql`ALTER TABLE shopping_lists ADD COLUMN IF NOT EXISTS icon TEXT`.execute(db);
+  } else {
+    const columns = sqlite!.pragma("table_info(shopping_lists)") as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === "icon")) sqlite!.exec("ALTER TABLE shopping_lists ADD COLUMN icon TEXT");
+  }
   await sql`CREATE INDEX IF NOT EXISTS shopping_lists_owner_idx ON shopping_lists(owner_id)`.execute(db);
   await sql`CREATE TABLE IF NOT EXISTS shopping_items (
     id TEXT PRIMARY KEY, list_id TEXT NOT NULL REFERENCES shopping_lists(id) ON DELETE CASCADE,
@@ -56,4 +65,8 @@ export async function prepareDatabase() {
   )`.execute(db);
   await sql`CREATE UNIQUE INDEX IF NOT EXISTS shopping_list_invitations_list_email_idx ON shopping_list_invitations(list_id, email)`.execute(db);
   await sql`CREATE INDEX IF NOT EXISTS shopping_list_invitations_email_idx ON shopping_list_invitations(email)`.execute(db);
+  await sql`CREATE TABLE IF NOT EXISTS shopping_list_share_links (
+    list_id TEXT PRIMARY KEY REFERENCES shopping_lists(id) ON DELETE CASCADE,
+    token TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL
+  )`.execute(db);
 }

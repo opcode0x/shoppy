@@ -1,5 +1,6 @@
 import { StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
-import { usePalette } from "../ui/theme";
+import { usePalette } from "../design-system/theme";
+import { radius, spacing, typeScale } from "../design-system/tokens";
 
 export function FormField({ label, ...props }: { label: string } & TextInputProps) {
   const colors = usePalette();
@@ -10,6 +11,6 @@ export function FormField({ label, ...props }: { label: string } & TextInputProp
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 8 }, label: { fontSize: 13, fontWeight: "600", letterSpacing: 0.1, paddingLeft: 4 },
-  input: { minHeight: 54, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, paddingVertical: 12, fontSize: 17 },
+  wrap: { gap: spacing.sm }, label: { fontSize: typeScale.caption, fontWeight: "600", letterSpacing: 0.1, paddingLeft: spacing.xs },
+  input: { minHeight: 54, borderRadius: radius.control, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, fontSize: typeScale.body + 1 },
 });

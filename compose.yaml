@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shoppy
+      POSTGRES_USER: shoppy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/docker.env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shoppy -d shoppy"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: ./deploy/docker.env
+    environment:
+      DATABASE_URL: postgres://shoppy:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/docker.env}@db:5432/shoppy
+    ports:
+      - "3000:3000"
+
+volumes:
+  postgres_data:

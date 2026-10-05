@@ -1,3 +1,1 @@
-import { ShoppingListView } from "../[id]";
-
-export default function ArchivedItemsScreen() { return <ShoppingListView archived />; }
+export { default } from "../../../features/lists/screens/ArchivedListScreen";
