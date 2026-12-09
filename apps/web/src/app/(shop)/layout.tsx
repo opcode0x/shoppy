@@ -1,4 +1,4 @@
-import { AppShell } from "@/components/app-shell";
+import { AppShell } from "@/widgets/app-shell/app-shell";
 export default function ShopLayout({
   children,
 }: {

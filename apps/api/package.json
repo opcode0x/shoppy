@@ -37,5 +37,6 @@
     "auth": "^1.7.7",
     "tsx": "^4.0.0",
     "typescript": "~6.0.3"
-  }
+  },
+  "license": "MIT"
 }

@@ -53,5 +53,6 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test src/lib/*.test.ts"
   },
-  "private": true
+  "private": true,
+  "license": "MIT"
 }

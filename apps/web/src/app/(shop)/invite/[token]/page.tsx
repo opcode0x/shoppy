@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { Invitation } from "@/components/invitation";
+import { InvitationScreen } from "@/features/sharing";
 export default async function InvitePage({
   params,
 }: {
@@ -7,5 +7,5 @@ export default async function InvitePage({
 }) {
   const { token } = await params;
   if (!/^[0-9a-f]{64}$/.test(token)) notFound();
-  return <Invitation token={token} />;
+  return <InvitationScreen token={token} />;
 }

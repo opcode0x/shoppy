@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 async function proxy(request: NextRequest) {
   // The destination is administrator-controlled, never supplied by a browser.
   const upstream = new URL(
-    process.env.SHOPPY_API_URL ?? "http://127.0.0.1:3333",
+    process.env.SHOPPY_API_URL ?? "http://127.0.0.1:3000",
   );
   upstream.pathname = request.nextUrl.pathname;
   upstream.search = request.nextUrl.search;

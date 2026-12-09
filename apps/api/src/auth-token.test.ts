@@ -18,6 +18,7 @@ const freePort = await new Promise<number>((resolve, reject) => {
   });
 });
 const baseURL = `http://127.0.0.1:${freePort}`;
+process.env.DATABASE_URL = ""; // Integration fixtures must never use an inherited server database.
 process.env.DATABASE_PATH = join(directory, "test.sqlite");
 process.env.BETTER_AUTH_URL = baseURL;
 process.env.BETTER_AUTH_TRUSTED_ORIGINS = baseURL;

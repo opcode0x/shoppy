@@ -1,0 +1,32 @@
+/** Shared product tokens; platform-specific components adapt these values. */
+export const designTokens = {
+  light: {
+    background: "#FAFBFA",
+    surface: "#FFFFFF",
+    ink: "#1C2420",
+    secondary: "#68736D",
+    tertiary: "#7C8881",
+    accent: "#216B51",
+    accentSoft: "#EEF5F0",
+    line: "#E5EAE6",
+    field: "#F5F7F5",
+    destructive: "#B13D39",
+    shadow: "#15261B",
+  },
+  dark: {
+    background: "#111713",
+    surface: "#1B241E",
+    ink: "#F2F5F2",
+    secondary: "#ABB8AE",
+    tertiary: "#8B9A90",
+    accent: "#A0DDB5",
+    accentSoft: "#26382D",
+    line: "#344139",
+    field: "#253028",
+    destructive: "#FF8E86",
+    shadow: "#000000",
+  },
+  typography: { caption: 14, body: 16, title: 20, display: 28 },
+  radius: { control: 10, card: 12, sheet: 16, pill: 999 },
+  motion: { quick: 120, standard: 180, emphasis: 240 },
+} as const;

@@ -150,6 +150,7 @@ try {
       await target.screenshot({
         path: path.join(artifacts, "sign-in-failure.png"),
         fullPage: true,
+        animations: "disabled",
       });
       throw error;
     }
@@ -159,6 +160,7 @@ try {
   await page.screenshot({
     path: path.join(artifacts, "sign-in-desktop.png"),
     fullPage: true,
+    animations: "disabled",
   });
   await page
     .getByLabel("Email address", { exact: true })
@@ -167,7 +169,7 @@ try {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.locator('p[role="alert"]').waitFor();
   await signIn(page, "web@example.test");
-  await page.getByRole("heading", { name: "Your shopping lists." }).waitFor();
+  await page.getByRole("heading", { name: "Lists", exact: true }).waitFor();
   await page.getByRole("button", { name: "New list", exact: true }).click();
   await page.getByLabel("List name").fill("The weekly shop");
   assert.equal(
@@ -210,7 +212,7 @@ try {
     .getByRole("button", { name: "Complete Oat milk", exact: true })
     .waitFor();
   await page.getByLabel("Actions for Oat milk", { exact: true }).click();
-  await page.getByRole("button", { name: "Edit item", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Edit item", exact: true }).click();
   await page.getByLabel("Notes").fill("Unsweetened");
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await page.getByText("2 cartons · Unsweetened").waitFor();
@@ -248,20 +250,62 @@ try {
   await page
     .getByRole("button", { name: "Uncheck Oat milk", exact: true })
     .waitFor();
+  await page
+    .getByRole("button", { name: "Uncheck Oat milk", exact: true })
+    .waitFor({ state: "visible" });
+  await page.waitForFunction(
+    () => !document.querySelector('[aria-label="Uncheck Oat milk"]')?.disabled,
+  );
+  const itemFilters = page.getByRole("group", {
+    name: "Filter items",
+    exact: true,
+  });
+  await itemFilters.getByRole("button", { name: /^To buy/ }).click();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Uncheck Oat milk", exact: true })
+      .count(),
+    0,
+    "To buy hides completed items",
+  );
+  await page
+    .getByRole("heading", { name: "Everything is checked off.", exact: true })
+    .waitFor();
+  await itemFilters.getByRole("button", { name: /^Completed/ }).click();
+  await page
+    .getByRole("button", { name: "Uncheck Oat milk", exact: true })
+    .waitFor();
+  const completedDisclosure = page.locator(
+    'button[aria-controls="completed-items"]',
+  );
+  await completedDisclosure.click();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Uncheck Oat milk", exact: true })
+      .count(),
+    0,
+    "Completed section collapses",
+  );
+  await completedDisclosure.click();
+  await itemFilters.getByRole("button", { name: /^All/ }).click();
   await page.screenshot({
     path: path.join(artifacts, "list-desktop.png"),
     fullPage: true,
+    animations: "disabled",
   });
   await page.getByLabel("List options", { exact: true }).click();
   await page
-    .getByRole("button", { name: "Archive completed", exact: true })
+    .getByRole("menuitem", { name: "Archive completed", exact: true })
     .click();
+  await page.getByRole("menu").waitFor({ state: "hidden" });
   await page.getByLabel("List options", { exact: true }).click();
-  await page.getByRole("link", { name: "Archived items", exact: true }).click();
+  await page
+    .getByRole("menuitem", { name: "Archived items", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "Restore Oat milk", exact: true })
     .click();
-  await page.getByRole("heading", { name: "A clean slate." }).waitFor();
+  await page.getByRole("heading", { name: "No archived items." }).waitFor();
   await page.goto(listUrl);
   await page
     .getByRole("button", { name: "Uncheck Oat milk", exact: true })
@@ -295,8 +339,8 @@ try {
   assert.equal(
     await page
       .getByLabel("List options", { exact: true })
-      .evaluate((element) => element.parentElement.open),
-    false,
+      .getAttribute("aria-expanded"),
+    "false",
   );
   await page.getByRole("link", { name: "Share", exact: true }).click();
   await page
@@ -338,10 +382,16 @@ try {
   await page
     .getByRole("heading", { name: "The weekly shop", exact: true })
     .waitFor();
+  await page.screenshot({
+    path: path.join(artifacts, "list-desktop.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({
     path: path.join(artifacts, "list-mobile.png"),
     fullPage: true,
+    animations: "disabled",
   });
   assert.equal(
     await page.evaluate(
@@ -388,6 +438,7 @@ try {
     await page.screenshot({
       path: path.join(artifacts, `long-list-${width}.png`),
       fullPage: true,
+      animations: "disabled",
     });
   }
   await page.setViewportSize({ width: 320, height: 740 });
@@ -404,13 +455,14 @@ try {
   );
   assert.equal(
     await page
-      .getByRole("heading", { name: longName, exact: true })
+      .locator("main h1")
       .evaluate((element) => element.getBoundingClientRect().top),
     headingTop,
   );
   await page.screenshot({
     path: path.join(artifacts, "navigation-mobile.png"),
     fullPage: true,
+    animations: "disabled",
   });
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "hidden" });
@@ -463,6 +515,7 @@ try {
   await page.screenshot({
     path: path.join(artifacts, "item-form-mobile.png"),
     fullPage: true,
+    animations: "disabled",
   });
   await page.keyboard.press("Escape");
   await page
@@ -470,6 +523,13 @@ try {
     .click();
   await page.goto(origin);
   await page.getByRole("button", { name: "New list", exact: true }).click();
+  await page.getByRole("dialog").evaluate(async (dialog) => {
+    await Promise.all(
+      dialog
+        .getAnimations({ subtree: true })
+        .map((animation) => animation.finished.catch(() => {})),
+    );
+  });
   const icons = await page
     .getByRole("dialog")
     .getByRole("button", { pressed: false })
@@ -484,6 +544,7 @@ try {
   await page.screenshot({
     path: path.join(artifacts, "list-form-mobile.png"),
     fullPage: true,
+    animations: "disabled",
   });
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -501,9 +562,7 @@ try {
     .getByText("The shopping server is unavailable.", { exact: true })
     .waitFor();
   assert.equal(
-    await recovery
-      .getByRole("heading", { name: "Your next shop starts here." })
-      .count(),
+    await recovery.getByRole("heading", { name: "No lists yet." }).count(),
     0,
   );
   await recovery.unroute(origin + "/api/lists");

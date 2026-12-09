@@ -1,102 +1,139 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+
 @theme inline {
-  --color-canvas: #f5f6f2;
-  --color-surface: #ffffff;
-  --color-ink: #172821;
-  --color-muted: #64736a;
-  --color-accent: #216b51;
-  --color-soft: #e6f1e8;
-  --color-line: #e2e8e0;
-  --color-danger: #b13d39;
-  --font-sans: Arial, Helvetica, sans-serif;
+  --color-canvas: var(--shoppy-background);
+  --color-surface: var(--shoppy-surface);
+  --color-ink: var(--shoppy-ink);
+  --color-muted: var(--shoppy-secondary);
+  --color-accent: var(--shoppy-accent);
+  --color-soft: var(--shoppy-accentSoft);
+  --color-line: var(--shoppy-line);
+  --color-danger: var(--shoppy-destructive);
+  --color-background: var(--shoppy-background);
+  --color-foreground: var(--shoppy-ink);
+  --color-primary: var(--shoppy-accent);
+  --color-primary-foreground: #fff;
+  --color-secondary: var(--shoppy-accentSoft);
+  --color-secondary-foreground: var(--shoppy-accent);
+  --color-muted-foreground: var(--shoppy-secondary);
+  --color-accent-foreground: #fff;
+  --color-destructive: var(--shoppy-destructive);
+  --color-border: var(--shoppy-line);
+  --color-input: var(--shoppy-line);
+  --color-ring: var(--shoppy-accent);
+  --color-popover: var(--shoppy-surface);
+  --color-popover-foreground: var(--shoppy-ink);
+  --color-card: var(--shoppy-surface);
+  --color-card-foreground: var(--shoppy-ink);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 @layer base {
   body {
     @apply bg-canvas text-ink antialiased;
-  }
-  button,
-  summary,
-  a,
-  input,
-  select,
-  textarea {
-    @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent;
+    font-size: 15px;
+    line-height: 1.5;
   }
   button:not(:disabled),
-  input::placeholder,
-  textarea::placeholder {
-    color: #64736a;
-    opacity: 1;
-  }
-  input[aria-invalid="true"] {
-    border-color: var(--color-danger);
-  }
-  h1,
-  h2,
-  p {
-    overflow-wrap: anywhere;
-  }
   summary {
     cursor: pointer;
   }
   button:disabled {
-    @apply cursor-not-allowed opacity-50;
+    cursor: not-allowed;
   }
   input,
-  select,
-  textarea {
-    @apply min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base font-normal;
-  }
-  label {
-    @apply block text-sm font-semibold;
-  }
-  label input,
-  label textarea,
-  label select {
-    @apply mt-2;
+  textarea,
+  select {
+    font-weight: 400;
   }
   input::placeholder,
   textarea::placeholder {
-    color: #64736a;
-    opacity: 1;
-  }
-  input[aria-invalid="true"] {
-    border-color: var(--color-danger);
+    color: var(--shoppy-secondary);
+    opacity: 0.8;
   }
   h1,
   h2,
   p {
     overflow-wrap: anywhere;
   }
-  summary {
-    list-style: none;
+  h1 {
+    font-size: 28px;
+    line-height: 1.25;
+    font-weight: 600;
+    letter-spacing: -0.025em;
   }
-  dialog::backdrop {
-    background: rgb(16 30 23 / 40%);
-    backdrop-filter: blur(4px);
+  h2 {
+    font-weight: 600;
+  }
+  label {
+    display: block;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  label input,
+  label textarea,
+  label select {
+    margin-top: 8px;
+  }
+  select {
+    min-height: 44px;
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid var(--shoppy-line);
+    border-radius: 8px;
+    background: white;
+    font-size: 16px;
+  }
+  :focus-visible {
+    outline: 2px solid var(--shoppy-accent);
+    outline-offset: 3px;
   }
 }
 @layer components {
   .btn {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent/90;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-accent/90;
   }
   .btn-secondary {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-soft;
-  }
-  .icon-btn {
-    @apply inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-muted transition-colors hover:bg-soft hover:text-accent;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium transition-colors hover:bg-soft;
   }
   .form-actions {
     @apply sticky bottom-0 -mx-5 -mb-5 flex flex-wrap justify-end gap-3 border-t border-line bg-surface px-5 py-4 sm:-mx-6 sm:-mb-6 sm:px-6;
   }
   .card {
-    @apply rounded-2xl border border-line bg-surface;
+    @apply rounded-xl border border-line bg-surface;
   }
   .eyebrow {
-    @apply text-xs font-bold tracking-[0.16em] text-muted uppercase;
+    @apply text-sm font-medium tracking-normal text-muted normal-case;
+  }
+  .page-enter {
+    animation: page-enter 160ms ease-out;
+  }
+  .list-row {
+    animation: row-enter 120ms ease-out;
   }
 }
-
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes row-enter {
+  from {
+    opacity: 0.5;
+  }
+  to {
+    opacity: 1;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -104,5 +141,6 @@
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
   }
 }

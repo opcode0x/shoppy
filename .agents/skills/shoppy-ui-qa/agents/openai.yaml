@@ -1,0 +1,4 @@
+interface:
+  display_name: "Shoppy UI and UX QA"
+  short_description: "Audit Shoppy desktop and mobile user flows"
+  default_prompt: "Use $shoppy-ui-qa to inspect Shoppy user flows and fix the demonstrated usability issues."

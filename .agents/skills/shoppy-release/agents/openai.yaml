@@ -1,0 +1,4 @@
+interface:
+  display_name: "Shoppy Release"
+  short_description: "Prepare and verify a Shoppy release"
+  default_prompt: "Use $shoppy-release to prepare a reviewable Shoppy release without publishing it."

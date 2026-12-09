@@ -1,10 +1,12 @@
+import type { CSSProperties } from "react";
+import { designTokens } from "@shoppy/shared/design";
 import type { Metadata } from "next";
-import { Providers } from "@/components/providers";
+import { Providers } from "@/shared/providers/query-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Shoppy · A little more organized",
+    default: "Shoppy · Shopping lists",
     template: "%s · Shoppy",
   },
   description:
@@ -16,7 +18,17 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html
+      lang="en"
+      style={
+        Object.fromEntries(
+          Object.entries(designTokens.light).map(([key, value]) => [
+            `--shoppy-${key}`,
+            value,
+          ]),
+        ) as CSSProperties
+      }
+    >
       <body>
         <Providers>{children}</Providers>
       </body>

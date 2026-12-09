@@ -1,0 +1,4 @@
+interface:
+  display_name: "Shoppy Deployment"
+  short_description: "Deploy an approved Shoppy release safely"
+  default_prompt: "Use $shoppy-deploy to deploy the approved Shoppy artifact and verify the result."

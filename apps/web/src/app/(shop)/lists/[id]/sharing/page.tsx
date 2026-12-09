@@ -1,9 +1,9 @@
-import { Sharing } from "@/components/sharing";
+import { SharingScreen } from "@/features/sharing";
 export default async function SharingPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <Sharing key={id} id={id} />;
+  return <SharingScreen key={id} id={id} />;
 }

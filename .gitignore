@@ -15,3 +15,10 @@ deploy/docker.env
 credentials.json
 .next/
 *.tsbuildinfo
+# Local-only operator configuration and records
+.private/
+*.local.json
+*.local.yaml
+*.local.yml
+*.bundle
+deploy/private/

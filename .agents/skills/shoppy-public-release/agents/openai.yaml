@@ -1,0 +1,4 @@
+interface:
+  display_name: "Shoppy Public Readiness"
+  short_description: "Audit Shoppy for safe public distribution"
+  default_prompt: "Use $shoppy-public-release to audit Shoppy for public distribution and identify blockers."

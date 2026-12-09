@@ -1,0 +1,4 @@
+interface:
+  display_name: "Shoppy Code Review"
+  short_description: "Review Shoppy changes for real regressions"
+  default_prompt: "Use $shoppy-code-review to review this Shoppy change and report actionable findings."
