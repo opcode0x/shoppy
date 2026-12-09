@@ -9,3 +9,5 @@
 .expo
 dist
 deploy/docker.env
+**/.next
+**/*.tsbuildinfo

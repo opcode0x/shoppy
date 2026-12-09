@@ -1,0 +1,19 @@
+# Local/full-stack deployment: docker compose --env-file deploy/docker.env -f compose.yaml -f deploy/web.compose.yaml up --build -d
+services:
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    environment:
+      SHOPPY_API_URL: http://api:3000
+    ports:
+      - "3002:3002"
+    depends_on:
+      - api
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/sign-in').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s

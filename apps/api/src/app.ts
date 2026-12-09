@@ -6,6 +6,7 @@ import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { ZodError } from "zod";
 import { auth, mcpOAuthEnabled, mcpResource } from "./auth.js";
 import { subscribeToChanges } from "./events.js";
+import { registerPushToken, unregisterPushToken } from "./push.js";
 import { handleMcp } from "./mcp.js";
 import { appRouter } from "./trpc/router.js";
 import { consentPage, signInPage } from "./oauth-pages.js";
@@ -58,6 +59,17 @@ app.all("/.well-known/oauth-authorization-server/api/auth", toNodeHandler(auth))
 app.all("/api/auth/sign-up/*splat", (_req, res) => res.status(403).json({ error: "Accounts are created by the server administrator" }));
 app.all("/api/auth/*splat", toNodeHandler(auth));
 app.use(express.json());
+app.put("/api/push-token", authenticate, route(async (req, res) => {
+  if (typeof req.body?.token !== "string") { res.status(400).json({ error: "Push token required" }); return; }
+  try { await registerPushToken(userId(req), req.body.token); }
+  catch { res.status(400).json({ error: "Invalid push token" }); return; }
+  res.status(204).end();
+}));
+app.delete("/api/push-token", authenticate, route(async (req, res) => {
+  if (typeof req.body?.token !== "string") { res.status(400).json({ error: "Push token required" }); return; }
+  await unregisterPushToken(userId(req), req.body.token);
+  res.status(204).end();
+}));
 app.use("/trpc", authenticate, createExpressMiddleware({ router: appRouter, createContext: ({ req }) => ({ userId: userId(req) }) }));
 app.get("/api/events", authenticate, (req, res) => {
   res.status(200).set({

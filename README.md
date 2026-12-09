@@ -2,6 +2,31 @@
 
 A self-hosted shopping list app with an iOS-first Expo client, REST API, and MCP endpoint. The API and MCP tools use the same database-backed service. Better Auth handles email/password accounts and sessions; list owners can invite other accounts to shop together.
 
+## Web app (Next.js)
+
+The browser app lives in `apps/web` and uses the Next.js App Router, strict TypeScript, Tailwind CSS, and TanStack Query. It shares the existing API, input validation, accounts, and Better Auth sessions with the mobile app. The web app supports lists, quick item entry, item editing and completion, archives, collaboration and invitations, API token management, and private password changes under **Account → Change password**. It uses English and requires a connection for changes; mobile offline queues, push notifications, and optional analytics are not enabled in the browser.
+
+```sh
+npm install
+npm run dev:api
+# In another terminal:
+npm run dev:web
+```
+
+Open `http://localhost:3002`. The Next.js server proxies `/api/*` to `SHOPPY_API_URL` (default `http://127.0.0.1:3333`). Set that server-only variable to your API address if it uses another port. Add `http://localhost:3002` to the API's `BETTER_AUTH_TRUSTED_ORIGINS` and restart the API before signing in. The browser uses same-origin HttpOnly session cookies; no session tokens are stored in localStorage. Public signup remains disabled.
+
+```sh
+npm run build:web
+npm run start -w @shoppy/web
+npm run test -w @shoppy/web
+# Requires Chromium installed by Playwright and a production web build:
+npm run test:e2e -w @shoppy/web
+```
+
+The browser tests create temporary accounts and an isolated SQLite database. They cover authentication, list/item changes, archives, sharing between two accounts, live updates, token lifecycle, session persistence, and phone-sized layouts. Screenshots are saved to ignored `dist/web-qa/`.
+
+For Docker, use `deploy/web.compose.yaml` with the root Compose file. Set the web origin in `BETTER_AUTH_TRUSTED_ORIGINS`. The web image runs as a non-root user and uses Next.js standalone output. Keep operator-specific configuration and release records outside this repository. Publishing requires approval under `AGENTS.md`.
+
 ## Try it in Expo Go
 
 The development server can be opened over Wi-Fi or Tailscale:
@@ -100,9 +125,11 @@ Authenticated REST routes:
 | POST | `/api/lists/:listId/items/:itemId/restore` | Restore an archived item |
 | DELETE | `/api/lists/:listId/items/archived` | Remove all archived items in a list |
 
-Item creation accepts `name`, optional `category`, and optional `description`. Item updates also accept `completed`. Archived items are excluded from the active view. Owners can rename a list and choose its icon from **List options → List settings**, or invite someone from **People & sharing**. Owners can share a link from the same screen. A recipient opens the link, signs in to the same server, reviews the invitation, and taps **Join list**. Anyone with the link and an account on that server can join until the owner turns the link off; turning it off does not remove existing collaborators. Email invitations still appear on the recipient's Lists screen after an administrator creates their account and they sign in with that email; no email is sent. Once accepted, both people can edit items. Only the owner can change list settings, delete the list, invite people, or remove collaborators. Collaborators can leave. Lists and items are hidden from everyone else.
+Item creation accepts `name`, optional `category`, `description`, `quantity`, and `productUrl`. Item updates also accept `completed`. Archived items are excluded from the active view. Owners can rename a list and choose its icon from **List options → List settings**, or invite someone from **People & sharing**. Owners can share a link from the same screen. A recipient opens the link, signs in to the same server, reviews the invitation, and taps **Join list**. Anyone with the link and an account on that server can join until the owner turns the link off; turning it off does not remove existing collaborators. Email invitations still appear on the recipient's Lists screen after an administrator creates their account and they sign in with that email; no email is sent. Once accepted, both people can edit items. Only the owner can change list settings, delete the list, invite people, or remove collaborators. Collaborators can leave. Lists and items are hidden from everyone else.
 
 The iOS app keeps one authenticated SSE connection open while it is in the foreground. A successful list or item change sends a small `{ "listId": "..." }` notification to the owner and collaborators, prompting the app to refresh the affected data. REST and MCP changes both trigger notifications. The app reconnects after interruptions and uses a 60-second refresh as a fallback. The event stream works through the same LAN, Tailscale, or public API address used for sign-in.
+
+Phone push notifications use Expo Push Service. A signed-in app requests notification permission and registers its device with its selected server. Existing account holders receive an invitation push when someone invites them by email. Shared list additions and removals are grouped for 15 minutes, with at most one item push per list per hour; the person making the change is excluded. Item edits, completion, and archiving do not trigger push. Pushes open the affected list, or the Lists screen for invitations. The API stores pending pushes and checks Expo delivery receipts. Push requires a physical device, a development or release build, and configured APNs/FCM credentials for the Expo project; Expo Go cannot receive remote push notifications.
 
 The MCP Streamable HTTP endpoint is `POST /mcp`. It exposes matching tools for lists and items. In the iOS app, open **Account → API Tokens** to create, rename, or revoke a personal token. Copy the token when it is created; its full value is shown only once. Send it as `Authorization: Bearer shoppy_…` or `x-api-key: shoppy_…` to the REST API or MCP endpoint. Tokens expire after the selected 30, 90, or 365 days. Existing sign-in sessions and session bearer tokens continue to work. The endpoint requires authentication even for `tools/list`.
 

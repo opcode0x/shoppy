@@ -1,0 +1,108 @@
+@import "tailwindcss";
+@theme inline {
+  --color-canvas: #f5f6f2;
+  --color-surface: #ffffff;
+  --color-ink: #172821;
+  --color-muted: #64736a;
+  --color-accent: #216b51;
+  --color-soft: #e6f1e8;
+  --color-line: #e2e8e0;
+  --color-danger: #b13d39;
+  --font-sans: Arial, Helvetica, sans-serif;
+}
+@layer base {
+  body {
+    @apply bg-canvas text-ink antialiased;
+  }
+  button,
+  summary,
+  a,
+  input,
+  select,
+  textarea {
+    @apply focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent;
+  }
+  button:not(:disabled),
+  input::placeholder,
+  textarea::placeholder {
+    color: #64736a;
+    opacity: 1;
+  }
+  input[aria-invalid="true"] {
+    border-color: var(--color-danger);
+  }
+  h1,
+  h2,
+  p {
+    overflow-wrap: anywhere;
+  }
+  summary {
+    cursor: pointer;
+  }
+  button:disabled {
+    @apply cursor-not-allowed opacity-50;
+  }
+  input,
+  select,
+  textarea {
+    @apply min-h-11 w-full rounded-xl border border-line bg-surface px-3 py-2 text-base font-normal;
+  }
+  label {
+    @apply block text-sm font-semibold;
+  }
+  label input,
+  label textarea,
+  label select {
+    @apply mt-2;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: #64736a;
+    opacity: 1;
+  }
+  input[aria-invalid="true"] {
+    border-color: var(--color-danger);
+  }
+  h1,
+  h2,
+  p {
+    overflow-wrap: anywhere;
+  }
+  summary {
+    list-style: none;
+  }
+  dialog::backdrop {
+    background: rgb(16 30 23 / 40%);
+    backdrop-filter: blur(4px);
+  }
+}
+@layer components {
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-accent/90;
+  }
+  .btn-secondary {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-soft;
+  }
+  .icon-btn {
+    @apply inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-muted transition-colors hover:bg-soft hover:text-accent;
+  }
+  .form-actions {
+    @apply sticky bottom-0 -mx-5 -mb-5 flex flex-wrap justify-end gap-3 border-t border-line bg-surface px-5 py-4 sm:-mx-6 sm:-mb-6 sm:px-6;
+  }
+  .card {
+    @apply rounded-2xl border border-line bg-surface;
+  }
+  .eyebrow {
+    @apply text-xs font-bold tracking-[0.16em] text-muted uppercase;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

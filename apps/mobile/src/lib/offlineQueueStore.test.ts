@@ -8,7 +8,7 @@ function storage() {
   let saved: string | null = null;
   return { read: async () => saved, write: async (value: string) => { saved = value; }, remove: async () => { saved = null; } };
 }
-const item = (id: string): ShoppingItem => ({ id, listId: "list-1", name: "Milk", category: null, description: null, completedAt: null, archivedAt: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" });
+const item = (id: string): ShoppingItem => ({ id, listId: "list-1", name: "Milk", category: null, description: null, quantity: null, productUrl: null, completedAt: null, archivedAt: null, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" });
 const change = (id: string, procedure: QueuedChange["procedure"], input: Record<string, unknown>): QueuedChange => ({ id, procedure, listId: "list-1", input });
 
 test("queued item changes survive a restart and replay in order", async () => {

@@ -3,7 +3,7 @@
     "name": "Shoppy",
     "slug": "shoppy",
     "scheme": "shoppy",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -48,7 +48,8 @@
           }
         }
       ],
-      "expo-localization"
+      "expo-localization",
+      "expo-notifications"
     ],
     "web": {
       "favicon": "./assets/favicon.png"

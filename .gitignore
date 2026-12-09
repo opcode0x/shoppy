@@ -13,3 +13,5 @@ deploy/docker.env
 *.pem
 *.key
 credentials.json
+.next/
+*.tsbuildinfo

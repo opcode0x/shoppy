@@ -3,6 +3,7 @@ import { sql, type Selectable } from "kysely";
 import { batchItemIdsInput, batchItemsInput, itemInput, itemUpdate, listInput, listUpdate, listInviteInput } from "@shoppy/shared";
 import { db, type ShoppingDatabase } from "./db.js";
 import { publishChange } from "./events.js";
+import { queuePush } from "./push.js";
 
 export class NotFoundError extends Error {}
 export class ConflictError extends Error {}
@@ -11,7 +12,7 @@ const now = () => new Date().toISOString();
 type ListRow = Selectable<ShoppingDatabase["shopping_lists"]>;
 type ItemRow = Selectable<ShoppingDatabase["shopping_items"]>;
 const listView = (row: ListRow, userId: string) => ({ id: row.id, ownerId: row.owner_id, name: row.name, icon: row.icon, createdAt: row.created_at, updatedAt: row.updated_at, role: row.owner_id === userId ? "owner" as const : "member" as const });
-const itemView = (row: ItemRow) => ({ id: row.id, listId: row.list_id, name: row.name, category: row.category, description: row.quantity, quantity: row.quantity, completedAt: row.completed_at, archivedAt: row.archived_at, createdAt: row.created_at, updatedAt: row.updated_at });
+const itemView = (row: ItemRow) => ({ id: row.id, listId: row.list_id, name: row.name, category: row.category, description: row.description, quantity: row.quantity, productUrl: row.product_url, completedAt: row.completed_at, archivedAt: row.archived_at, createdAt: row.created_at, updatedAt: row.updated_at });
 const userIdForEmail = async (email: string) => (await db.selectFrom("user").select("id").where(sql`lower(email)`, "=", email).executeTakeFirst())?.id;
 const listAudience = async (listId: string) => {
   const list = await db.selectFrom("shopping_lists").select("owner_id").where("id", "=", listId).executeTakeFirst();
@@ -19,6 +20,10 @@ const listAudience = async (listId: string) => {
   return [...(list ? [list.owner_id] : []), ...members.map((member) => member.user_id)];
 };
 const announceList = async (listId: string, extraUserIds: string[] = []) => publishChange([...await listAudience(listId), ...extraUserIds], { listId });
+const announceItems = async (actorId: string, listId: string, kind: "added" | "removed", count: number) => {
+  try { await queuePush(await listAudience(listId), actorId, listId, kind, count); }
+  catch (error) { console.error("Could not queue item push", error); }
+};
 const currentUser = async (userId: string) => {
   const user = await db.selectFrom("user").selectAll().where("id", "=", userId).executeTakeFirst();
   if (!user) throw new NotFoundError("User not found");
@@ -138,6 +143,8 @@ export async function inviteToList(userId: string, listId: string, input: unknow
   const row = { id: randomUUID(), list_id: list.id, email, invited_by: userId, created_at: now() };
   await db.insertInto("shopping_list_invitations").values(row).execute();
   await announceList(listId, invitedUser ? [invitedUser] : []);
+  if (invitedUser) try { await queuePush([invitedUser], userId, listId, "invitation"); }
+  catch (error) { console.error("Could not queue invitation push", error); }
   return { id: row.id, email: row.email, createdAt: row.created_at };
 }
 
@@ -200,7 +207,7 @@ export async function leaveList(userId: string, listId: string) {
 export async function listShoppingItems(userId: string, listId: string, archived = false) {
   await getShoppingList(userId, listId);
   const rows = await db.selectFrom("shopping_items").selectAll().where("list_id", "=", listId)
-    .where("archived_at", archived ? "is not" : "is", null).orderBy("created_at").execute();
+    .where("archived_at", archived ? "is not" : "is", null).orderBy("created_at").orderBy("id").execute();
   return rows.map(itemView);
 }
 
@@ -215,10 +222,11 @@ export async function addShoppingItem(userId: string, listId: string, input: unk
     }
   }
   const date = now();
-  const row: ItemRow = { id: parsed.clientId ?? randomUUID(), list_id: listId, name: parsed.name, category: parsed.category ?? null, quantity: parsed.description !== undefined ? parsed.description : parsed.quantity ?? null, completed_at: null, archived_at: null, created_at: date, updated_at: date };
+  const row: ItemRow = { id: parsed.clientId ?? randomUUID(), list_id: listId, name: parsed.name, category: parsed.category ?? null, description: parsed.description ?? null, quantity: parsed.quantity ?? null, product_url: parsed.productUrl ?? null, completed_at: null, archived_at: null, created_at: date, updated_at: date };
   await db.insertInto("shopping_items").values(row).execute();
   await db.updateTable("shopping_lists").set({ updated_at: date }).where("id", "=", listId).execute();
   await announceList(listId);
+  await announceItems(userId, listId, "added", 1);
   return itemView(row);
 }
 
@@ -228,7 +236,7 @@ export async function addShoppingItems(userId: string, listId: string, input: un
   const date = now();
   const rows: ItemRow[] = items.map((item) => ({
     id: randomUUID(), list_id: listId, name: item.name, category: item.category ?? null,
-    quantity: item.description !== undefined ? item.description : item.quantity ?? null,
+    description: item.description ?? null, quantity: item.quantity ?? null, product_url: item.productUrl ?? null,
     completed_at: null, archived_at: null, created_at: date, updated_at: date,
   }));
   await db.transaction().execute(async (trx) => {
@@ -236,6 +244,7 @@ export async function addShoppingItems(userId: string, listId: string, input: un
     await trx.updateTable("shopping_lists").set({ updated_at: date }).where("id", "=", listId).execute();
   });
   await announceList(listId);
+  await announceItems(userId, listId, "added", rows.length);
   return rows.map(itemView);
 }
 
@@ -250,6 +259,7 @@ export async function deleteShoppingItems(userId: string, listId: string, input:
     await trx.updateTable("shopping_lists").set({ updated_at: date }).where("id", "=", listId).execute();
   });
   await announceList(listId);
+  await announceItems(userId, listId, "removed", itemIds.length);
   return { deleted: itemIds.length };
 }
 
@@ -284,7 +294,9 @@ export async function updateShoppingItem(userId: string, listId: string, itemId:
   await db.updateTable("shopping_items").set({
     ...(parsed.name !== undefined ? { name: parsed.name } : {}),
     ...(parsed.category !== undefined ? { category: parsed.category } : {}),
-    ...(parsed.description !== undefined ? { quantity: parsed.description } : parsed.quantity !== undefined ? { quantity: parsed.quantity } : {}),
+    ...(parsed.description !== undefined ? { description: parsed.description } : {}),
+    ...(parsed.quantity !== undefined ? { quantity: parsed.quantity } : {}),
+    ...(parsed.productUrl !== undefined ? { product_url: parsed.productUrl } : {}),
     ...(parsed.completed !== undefined ? { completed_at: parsed.completed ? current.completedAt ?? date : null } : {}),
     updated_at: date,
   }).where("id", "=", itemId).execute();
@@ -327,6 +339,7 @@ export async function deleteShoppingItem(userId: string, listId: string, itemId:
   await db.deleteFrom("shopping_items").where("id", "=", itemId).execute();
   await db.updateTable("shopping_lists").set({ updated_at: now() }).where("id", "=", listId).execute();
   await announceList(listId);
+  await announceItems(userId, listId, "removed", 1);
 }
 
 export async function deleteArchivedItems(userId: string, listId: string) {

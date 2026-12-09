@@ -1,14 +1,21 @@
 {
   "name": "shoppy",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "dev:api": "npm run dev -w @shoppy/api",
     "dev:mobile": "npm run start -w @shoppy/mobile",
-    "typecheck": "npm run typecheck -w @shoppy/shared && npm run typecheck -w @shoppy/api && npm run typecheck -w @shoppy/mobile",
-    "test": "npm run test -w @shoppy/api && npm run test -w @shoppy/mobile"
+    "typecheck": "npm run typecheck -w @shoppy/shared && npm run typecheck -w @shoppy/api && npm run typecheck -w @shoppy/mobile && npm run typecheck -w @shoppy/web",
+    "test": "npm run test -w @shoppy/api && npm run test -w @shoppy/mobile && npm run test -w @shoppy/web",
+    "dev:web": "npm run dev -w @shoppy/web",
+    "build:web": "npm run build -w @shoppy/web"
   },
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "overrides": {
     "react": "19.2.3",
     "react-native-gesture-handler": "2.32.0",

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActionSheetIOS, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActionSheetIOS, Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import Animated, { Easing, Extrapolation, FadeIn, FadeOut, interpolate, LinearTransition, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
@@ -21,6 +21,11 @@ import { useItemMutations, type ItemValues } from "../hooks/useItemMutations";
 import { listKeys } from "../model/queryKeys";
 
 const listLayout = LinearTransition.duration(220).easing(Easing.out(Easing.cubic));
+const validProductUrl = (value: string) => {
+  if (!value.trim()) return true;
+  try { return ["http:", "https:"].includes(new URL(value.trim()).protocol); }
+  catch { return false; }
+};
 
 function AnimatedProgress({ value, color, trackColor }: { value: number; color: string; trackColor: string }) {
   const trackWidth = useSharedValue(0);
@@ -43,6 +48,8 @@ export function ShoppingListView({ archived = false }: { archived?: boolean }) {
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const [productUrl, setProductUrl] = useState("");
   const [listName, setListName] = useState("");
   const [appearanceVisible, setAppearanceVisible] = useState(false);
   const [appearanceIcon, setAppearanceIcon] = useState<ShoppingListIcon>("list.bullet");
@@ -79,7 +86,7 @@ export function ShoppingListView({ archived = false }: { archived?: boolean }) {
     finally { setManualRefreshing(false); }
   };
   const openEditor = (item: ShoppingItem | "new") => {
-    setEditor(item); setName(item === "new" ? "" : item.name); setCategory(item === "new" ? "" : item.category ?? ""); setDescription(item === "new" ? "" : item.description ?? item.quantity ?? "");
+    setEditor(item); setName(item === "new" ? "" : item.name); setCategory(item === "new" ? "" : item.category ?? ""); setDescription(item === "new" ? "" : item.description ?? ""); setQuantity(item === "new" ? "" : item.quantity ?? ""); setProductUrl(item === "new" ? "" : item.productUrl ?? "");
   };
   const selectCategory = (value: string) => {
     if (value.toLocaleLowerCase() === category.toLocaleLowerCase()) return;
@@ -90,7 +97,7 @@ export function ShoppingListView({ archived = false }: { archived?: boolean }) {
     if (!editor || !name.trim() || savingRef.current) return;
     savingRef.current = true; setSaving(true);
     const edited = editor;
-    const values: ItemValues = { name: name.trim(), category: category.trim() || null, description: description.trim() || null };
+    const values: ItemValues = { name: name.trim(), category: category.trim() || null, description: description.trim() || null, quantity: quantity.trim() || null, productUrl: productUrl.trim() || null };
     setEditor(null);
     try {
       if (edited === "new") {
@@ -112,7 +119,7 @@ export function ShoppingListView({ archived = false }: { archived?: boolean }) {
     quickPendingRef.current = true; setQuickName(""); setQuickPending(true);
     try {
       scrollAfterQuickAdd.current = true;
-      if (!await itemMutations.create({ name: value, category: null, description: null })) setQuickName(value);
+      if (!await itemMutations.create({ name: value, category: null, description: null, quantity: null, productUrl: null })) setQuickName(value);
     } finally { quickPendingRef.current = false; setQuickPending(false); }
   };
   const deleteList = async () => {
@@ -222,7 +229,8 @@ export function ShoppingListView({ archived = false }: { archived?: boolean }) {
           </View>}><View style={[styles.itemRow, { backgroundColor: colors.surface }]}>
           {!archived && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: !!item.completedAt }} accessibilityLabel={t("list.checkAction", { name: item.name, state: item.completedAt ? t("list.incomplete") : t("list.completed") })} hitSlop={8} disabled={item.id.startsWith("pending-")} onPress={() => void toggleCompleted(item)} style={styles.check}><SymbolView name={item.completedAt ? "checkmark.circle.fill" : "circle"} size={26} tintColor={item.completedAt ? listAccent : colors.tertiary} /></Pressable>}
           {archived && <SymbolView name="archivebox" size={19} tintColor={colors.tertiary} style={styles.archivedIcon} />}
-          <Pressable style={styles.itemText} disabled={item.id.startsWith("pending-")} onPress={() => archived ? showItemOptions(item) : openEditor(item)}><Text style={[styles.itemName, { color: item.completedAt ? colors.secondary : colors.ink }, !!item.completedAt && styles.completed]}>{item.name}</Text>{!!(item.description ?? item.quantity) && <Text style={[styles.itemDetail, { color: colors.secondary }]}>{item.description ?? item.quantity}</Text>}</Pressable>
+          <Pressable style={styles.itemText} disabled={item.id.startsWith("pending-")} onPress={() => archived ? showItemOptions(item) : openEditor(item)}><Text style={[styles.itemName, { color: item.completedAt ? colors.secondary : colors.ink }, !!item.completedAt && styles.completed]}>{item.name}{item.quantity ? ` · ${item.quantity}` : ""}</Text>{!!item.description && <Text style={[styles.itemDetail, { color: colors.secondary }]}>{item.description}</Text>}</Pressable>
+          {!!item.productUrl && <Pressable accessibilityRole="link" accessibilityLabel={t("list.openProductLink", { name: item.name })} hitSlop={8} onPress={() => void Linking.openURL(item.productUrl!)} style={styles.more}><SymbolView name="link" size={18} tintColor={listAccent} /></Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel={t("list.itemAction", { name: item.name })} hitSlop={8} disabled={item.id.startsWith("pending-")} onPress={() => showItemOptions(item)} style={styles.more}><SymbolView name="ellipsis" size={20} tintColor={colors.secondary} /></Pressable>
         </View></Swipeable>
         </Animated.View>)}
@@ -232,9 +240,11 @@ export function ShoppingListView({ archived = false }: { archived?: boolean }) {
           {!!quickName.trim() && <Pressable accessibilityRole="button" accessibilityLabel={t("list.addItem")} onPress={() => void addQuickItem()} style={({ pressed }) => [styles.quickSubmit, { backgroundColor: pressed ? colors.accentSoft : "transparent", transform: [{ scale: pressed ? 0.88 : 1 }] }]}><SymbolView name="arrow.up.circle.fill" size={28} tintColor={listAccent} /></Pressable>}
         </View>}</View>
       </Animated.View>)}
-    <FormSheet visible={!!editor} title={t(editor === "new" ? "list.addTitle" : "list.editTitle")} action={t(editor === "new" ? "list.addItem" : "common.save")} canSave={!!name.trim() && !saving} saving={saving} onClose={() => setEditor(null)} onSave={() => void saveItem()}>
+    <FormSheet visible={!!editor} title={t(editor === "new" ? "list.addTitle" : "list.editTitle")} action={t(editor === "new" ? "list.addItem" : "common.save")} canSave={!!name.trim() && !saving && validProductUrl(productUrl)} saving={saving} onClose={() => setEditor(null)} onSave={() => void saveItem()}>
       <FormField label={t("list.item")} placeholder={t("list.itemPlaceholder")} value={name} onChangeText={setName} autoFocus maxLength={160} returnKeyType="next" />
+      <FormField label={t("list.quantity")} placeholder={t("list.quantityPlaceholder")} value={quantity} onChangeText={setQuantity} maxLength={40} />
       <FormField label={t("list.description")} placeholder={t("list.descriptionPlaceholder")} value={description} onChangeText={setDescription} maxLength={200} />
+      <FormField label={t("list.productUrl")} placeholder={t("list.productUrlPlaceholder")} value={productUrl} onChangeText={setProductUrl} maxLength={2000} />
       <FormField label={t("list.category")} placeholder={t("list.categoryPlaceholder")} value={category} onChangeText={setCategory} maxLength={80} />
       {!!usedCategories.length && <View style={styles.suggestions}><Text style={[styles.suggestionLabel, { color: colors.secondary }]}>{t("list.yourCategories")}</Text><View style={styles.chips}>{usedCategories.map((value) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: category.toLocaleLowerCase() === value.toLocaleLowerCase() }} onPress={() => selectCategory(value)} style={[styles.chip, { backgroundColor: category.toLocaleLowerCase() === value.toLocaleLowerCase() ? listAccent : colors.accentSoft }]}><Text style={[styles.chipText, { color: category.toLocaleLowerCase() === value.toLocaleLowerCase() ? colors.background : listAccent }]}>{categoryLabel(value)}</Text></Pressable>)}</View></View>}
       {!!commonCategories.length && <View style={styles.suggestions}><Text style={[styles.suggestionLabel, { color: colors.secondary }]}>{t("list.commonCategories")}</Text><View style={styles.chips}>{commonCategories.map((value) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: category.toLocaleLowerCase() === value.toLocaleLowerCase() }} onPress={() => selectCategory(value)} style={[styles.chip, { backgroundColor: category.toLocaleLowerCase() === value.toLocaleLowerCase() ? listAccent : colors.accentSoft }]}><Text style={[styles.chipText, { color: category.toLocaleLowerCase() === value.toLocaleLowerCase() ? colors.background : listAccent }]}>{categoryLabel(value)}</Text></Pressable>)}</View></View>}

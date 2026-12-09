@@ -12,6 +12,7 @@ import { PageHeader } from "../../../shared/ui/PageHeader";
 import { useServer } from "../../../lib/ServerProvider";
 import { useOfflineStatus } from "../../../lib/OfflineDataProvider";
 import { clearOfflineFiles } from "../../../lib/offlineStorage";
+import { unregisterCurrentPushToken } from "../../../lib/usePushNotifications";
 import { analyticsConfigured, loadAnalyticsConsent, setAnalyticsConsent } from "../../../lib/analytics";
 import { usePalette } from "../../../shared/design-system/theme";
 import { setAppLanguage } from "../../../i18n";
@@ -29,6 +30,7 @@ export default function AccountScreen() {
   const { pending, discard } = useOfflineStatus();
   const signOut = async () => {
     try {
+      await unregisterCurrentPushToken(authClient, baseURL).catch((error) => console.warn("Push unregistration failed", error));
       const result = await authClient.signOut();
       if (result.error) throw new Error(result.error.message ?? t("account.signOutError"));
       if (pending) await discard();

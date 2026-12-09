@@ -6,7 +6,7 @@ import type { ShoppingItem } from "@shoppy/shared";
 import { api } from "../../../lib/api";
 import { listKeys } from "../model/queryKeys";
 
-export type ItemValues = { name: string; category: string | null; description: string | null };
+export type ItemValues = { name: string; category: string | null; description: string | null; quantity: string | null; productUrl: string | null };
 
 function withItem(current: ShoppingItem[] = [], item: ShoppingItem) {
   if (current.some((entry) => entry.id === item.id)) return current.map((entry) => entry.id === item.id ? item : entry);
@@ -59,7 +59,7 @@ export function useItemMutations(listId: string) {
     await queryClient.cancelQueries({ queryKey: activeKey });
     queryClient.setQueryData<ShoppingItem[]>(activeKey, (current) => withItem(current, { id: tempId, listId, ...values, completedAt: null, archivedAt: null, createdAt: date, updatedAt: date }));
     try {
-      const created = await api.addItem(listId, values.name, values.category ?? "", values.description ?? "");
+      const created = await api.addItem(listId, values);
       queryClient.setQueryData<ShoppingItem[]>(activeKey, (current) => withItem(withoutItem(current, tempId), created));
       refreshLists();
       return true;
@@ -70,7 +70,7 @@ export function useItemMutations(listId: string) {
     }
   };
 
-  const update = (item: ShoppingItem, values: ItemValues) => mutate(item, false, { ...item, ...values, updatedAt: new Date().toISOString() }, () => api.updateItem(listId, item.id, values.name, values.category ?? "", values.description ?? ""), t("list.saveError"));
+  const update = (item: ShoppingItem, values: ItemValues) => mutate(item, false, { ...item, ...values, updatedAt: new Date().toISOString() }, () => api.updateItem(listId, item.id, values), t("list.saveError"));
   const toggleComplete = (item: ShoppingItem) => {
     const completed = !item.completedAt;
     return mutate(item, false, { ...item, completedAt: completed ? new Date().toISOString() : null }, () => api.completeItem(listId, item.id, completed), t("list.updateItemError"));

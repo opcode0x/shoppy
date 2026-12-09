@@ -7,6 +7,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ServerProvider, useServer } from "../lib/ServerProvider";
 import { OfflineDataProvider } from "../lib/OfflineDataProvider";
 import { useLiveChanges } from "../lib/useLiveChanges";
+import { usePushNotifications } from "../lib/usePushNotifications";
 import { usePalette } from "../shared/design-system/theme";
 import { loadAnalyticsConsent } from "../lib/analytics";
 import "../i18n";
@@ -15,6 +16,7 @@ const queryClient = new QueryClient();
 
 function SignedInNavigation({ client, url, userId }: { client: ReturnType<typeof useServer>["client"]; url: string; userId: string }) {
   useLiveChanges(client, url, userId);
+  usePushNotifications(client, url, userId);
   const colors = usePalette();
   return <Stack key={url} screenOptions={{ headerLargeTitle: false, headerBackTitle: "Lists", headerTintColor: colors.accent, headerShadowVisible: false, headerStyle: { backgroundColor: colors.background }, contentStyle: { backgroundColor: colors.background } }}>
     <Stack.Screen name="index" options={{ headerShown: false }} />

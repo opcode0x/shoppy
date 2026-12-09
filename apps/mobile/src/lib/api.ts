@@ -3,6 +3,7 @@ import { expoClient } from "@better-auth/expo/client";
 import { apiKeyClient } from "@better-auth/api-key/client";
 import * as SecureStore from "expo-secure-store";
 import type { ListInvitation, ListSharing, ShoppingItem, ShoppingList, ShoppingListIcon } from "@shoppy/shared";
+import type { ItemValues } from "../features/lists/hooks/useItemMutations";
 import { getActiveQueue, type QueuedChange } from "./offlineQueueStore";
 import { recordAppEvent } from "./analytics";
 import { isNetworkError, isNotFoundError, resetTrpcClient, trpc } from "../shared/api/trpc";
@@ -110,14 +111,14 @@ export const api = {
     const cached = queue?.hasPendingForList(listId) ? queue.queryClient.getQueryData<ShoppingItem[]>(["items", listId, archived]) : undefined;
     return cached ? Promise.resolve(cached) : trpc().items.query({ listId, archived }) as Promise<ShoppingItem[]>;
   },
-  addItem: (listId: string, name: string, category: string, description: string) => {
+  addItem: (listId: string, values: ItemValues) => {
     const id = clientId();
     const createdAt = new Date().toISOString();
-    const item: ShoppingItem = { id, listId, name, category: category || null, description: description || null, completedAt: null, archivedAt: null, createdAt, updatedAt: createdAt };
-    return queuedMutation(itemChange({ procedure: "addItem", listId, input: { listId, input: { name, category: category || null, description: description || null, clientId: id } } }), () => item, "item_added");
+    const item: ShoppingItem = { id, listId, ...values, completedAt: null, archivedAt: null, createdAt, updatedAt: createdAt };
+    return queuedMutation(itemChange({ procedure: "addItem", listId, input: { listId, input: { ...values, clientId: id } } }), () => item, "item_added");
   },
   completeItem: (listId: string, itemId: string, completed: boolean) => queuedMutation(itemChange({ procedure: "updateItem", listId, input: { listId, itemId, input: { completed } } }), () => cachedItem(listId, itemId)!, completed ? "item_completed" : "item_uncompleted"),
-  updateItem: (listId: string, itemId: string, name: string, category: string, description: string) => queuedMutation(itemChange({ procedure: "updateItem", listId, input: { listId, itemId, input: { name, category: category || null, description: description || null } } }), () => cachedItem(listId, itemId)!, "item_edited"),
+  updateItem: (listId: string, itemId: string, values: ItemValues) => queuedMutation(itemChange({ procedure: "updateItem", listId, input: { listId, itemId, input: values } }), () => cachedItem(listId, itemId)!, "item_edited"),
   deleteItem: (listId: string, itemId: string) => queuedMutation(itemChange({ procedure: "deleteItem", listId, input: { listId, itemId } }), () => undefined, "item_deleted"),
   deleteArchivedItems: (listId: string) => queuedMutation(itemChange({ procedure: "deleteArchived", listId, input: { listId } }), () => ({ deleted: 0 }), "archived_items_cleared"),
   archiveItem: (listId: string, itemId: string) => queuedMutation(itemChange({ procedure: "archiveItem", listId, input: { listId, itemId } }), () => cachedItem(listId, itemId)!, "item_archived"),

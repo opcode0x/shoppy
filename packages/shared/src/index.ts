@@ -19,8 +19,8 @@ export const itemInput = z.object({
   name: z.string().trim().min(1).max(160),
   category: z.string().trim().max(80).nullable().optional(),
   description: z.string().trim().max(200).nullable().optional(),
-  /** @deprecated Use description. Kept for compatibility with older clients. */
   quantity: z.string().trim().max(40).nullable().optional(),
+  productUrl: z.url().max(2000).refine((value) => ["http:", "https:"].includes(new URL(value).protocol), "Use an HTTP or HTTPS link").nullable().optional(),
   clientId: z.string().regex(/^client-[a-zA-Z0-9-]+$/).max(100).optional(),
 });
 export const itemUpdate = itemInput.omit({ clientId: true }).partial().extend({ completed: z.boolean().optional() });
@@ -37,7 +37,6 @@ export type ListSharing = {
 };
 export type ShoppingItem = {
   id: string; listId: string; name: string; category: string | null; description: string | null;
-  /** @deprecated Use description. Included while older clients transition. */
-  quantity?: string | null;
+  quantity: string | null; productUrl: string | null;
   completedAt: string | null; archivedAt: string | null; createdAt: string; updatedAt: string;
 };
