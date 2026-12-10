@@ -156,7 +156,11 @@ export function ListsScreen() {
       )}
       {lists.data && lists.data.length > 0 && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div role="group" aria-label="Filter lists" className="flex gap-1">
+          <div
+            role="group"
+            aria-label="Filter lists"
+            className="flex flex-wrap gap-1"
+          >
             {(
               [
                 ["all", "All lists"],
