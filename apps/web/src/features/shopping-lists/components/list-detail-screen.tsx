@@ -29,6 +29,8 @@ import type { ShoppingItem, ShoppingList } from "@shoppy/shared";
 import { ApiError, api, segment } from "@/shared/api/client";
 import {
   ActionMenu,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
   ErrorMessage,
   Loading,
   LoadError,
@@ -183,8 +185,6 @@ export function ListDetailScreen({
     group.items.push(item);
     groups.set(key, group);
   }
-  const menuClass =
-    "flex min-h-11 w-full items-center gap-3 rounded-xl p-3 text-left text-sm hover:bg-canvas";
   return (
     <div className="mx-auto max-w-[800px]">
       <Link
@@ -228,17 +228,17 @@ export function ListDetailScreen({
           <ActionMenu label="List options">
             {!archived ? (
               <>
-                <Link className={menuClass} href={`/lists/${id}/archived`}>
-                  <Archive size={16} />
-                  Archived items
-                </Link>
-                <Button
-                  variant="ghost"
-                  className={menuClass}
+                <DropdownMenuItem asChild>
+                  <Link href={`/lists/${id}/archived`}>
+                    <Archive size={16} />
+                    Archived items
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem
                   disabled={
                     !completed || mutation.isPending || !!pending.length
                   }
-                  onClick={() =>
+                  onSelect={() =>
                     mutation.mutate({
                       run: () =>
                         api(`${path}/items/archive-completed`, {
@@ -250,21 +250,17 @@ export function ListDetailScreen({
                 >
                   <Archive size={16} />
                   Archive completed
-                </Button>
+                </DropdownMenuItem>
                 {list.data.role === "owner" && (
                   <>
-                    <Button
-                      variant="ghost"
-                      className={menuClass}
-                      onClick={() => setSettings(true)}
-                    >
+                    <DropdownMenuItem onSelect={() => setSettings(true)}>
                       <Settings2 size={16} />
                       List settings
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      className={`${menuClass} text-danger`}
-                      onClick={() =>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onSelect={() =>
                         confirm({
                           title: "Delete this list?",
                           message:
@@ -280,16 +276,15 @@ export function ListDetailScreen({
                     >
                       <Trash2 size={16} />
                       Delete list
-                    </Button>
+                    </DropdownMenuItem>
                   </>
                 )}
               </>
             ) : (
-              <Button
-                variant="ghost"
-                className={`${menuClass} text-danger`}
+              <DropdownMenuItem
+                variant="destructive"
                 disabled={!total || mutation.isPending}
-                onClick={() =>
+                onSelect={() =>
                   confirm({
                     title: "Clear archived items?",
                     message: "All archived items will be permanently deleted.",
@@ -302,7 +297,7 @@ export function ListDetailScreen({
               >
                 <Trash2 size={16} />
                 Clear archive
-              </Button>
+              </DropdownMenuItem>
             )}
           </ActionMenu>
         </div>
@@ -526,19 +521,15 @@ export function ListDetailScreen({
                     )}
                     <ActionMenu label={`Actions for ${item.name}`}>
                       {!archived && (
-                        <Button
-                          variant="ghost"
-                          className={menuClass}
-                          onClick={() => setEditing(item)}
-                        >
+                        <DropdownMenuItem onSelect={() => setEditing(item)}>
                           <Pencil size={16} />
                           Edit item
-                        </Button>
+                        </DropdownMenuItem>
                       )}
-                      <Button
-                        variant="ghost"
-                        className={`${menuClass} text-danger`}
-                        onClick={() =>
+                      {!archived && <DropdownMenuSeparator />}
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() =>
                           confirm({
                             title: `Delete ${item.name}?`,
                             message:
@@ -551,7 +542,7 @@ export function ListDetailScreen({
                       >
                         <Trash2 size={16} />
                         Delete item
-                      </Button>
+                      </DropdownMenuItem>
                     </ActionMenu>
                   </div>
                 </div>

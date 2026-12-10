@@ -293,12 +293,44 @@ try {
     fullPage: true,
     animations: "disabled",
   });
-  await page.getByLabel("List options", { exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 844 });
+  const listOptions = page.getByLabel("List options", { exact: true });
+  await listOptions.press("Enter");
+  await page.waitForFunction(
+    () => document.activeElement?.textContent?.trim() === "Archived items",
+  );
+  await page.keyboard.press("ArrowDown");
+  await page.waitForFunction(
+    () => document.activeElement?.textContent?.trim() === "Archive completed",
+  );
+  const menu = page.getByRole("menu");
+  await page.screenshot({
+    path: path.join(artifacts, "list-options-mobile.png"),
+    animations: "disabled",
+  });
+  const iconPositions = await menu
+    .getByRole("menuitem")
+    .evaluateAll((items) =>
+      items.map(
+        (item) => item.querySelector("svg").getBoundingClientRect().left,
+      ),
+    );
+  assert.ok(
+    Math.max(...iconPositions) - Math.min(...iconPositions) < 1,
+    "List option icons are aligned across actions and links",
+  );
+  await page.keyboard.press("Enter");
   await page
-    .getByRole("menuitem", { name: "Archive completed", exact: true })
-    .click();
+    .getByText("Completed items moved to the archive.", { exact: true })
+    .waitFor();
   await page.getByRole("menu").waitFor({ state: "hidden" });
-  await page.getByLabel("List options", { exact: true }).click();
+  assert.equal(
+    await listOptions.evaluate((element) => element === document.activeElement),
+    true,
+    "Closing an action menu returns keyboard focus to its trigger",
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await listOptions.click();
   await page
     .getByRole("menuitem", { name: "Archived items", exact: true })
     .click();

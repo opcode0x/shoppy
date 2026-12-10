@@ -1,6 +1,7 @@
 export { ErrorMessage, LoadError, Loading } from "./feedback";
 export { Modal } from "./modal";
 export { ActionMenu } from "./action-menu";
+export { DropdownMenuItem, DropdownMenuSeparator } from "./dropdown-menu";
 export { PasswordField } from "./password-field";
 export { Button, buttonVariants } from "./button";
 export { Input } from "./input";
