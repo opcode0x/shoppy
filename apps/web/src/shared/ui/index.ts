@@ -18,3 +18,10 @@ export {
 export { Progress } from "./progress";
 export { Skeleton } from "./skeleton";
 export { Separator } from "./separator";
+export {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./select";

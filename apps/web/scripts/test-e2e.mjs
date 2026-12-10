@@ -521,7 +521,38 @@ try {
   await page
     .getByRole("button", { name: "Discard changes", exact: true })
     .click();
+  const newestList = await page.request.post(origin + "/api/lists", {
+    data: { name: "Weekend market", icon: "basket.fill" },
+  });
+  assert.equal(newestList.status(), 201);
   await page.goto(origin);
+  const sortLists = page.getByRole("combobox", { name: "Sort lists" });
+  const firstList = page
+    .getByRole("main")
+    .getByRole("heading", { level: 2 })
+    .first();
+  assert.equal(await firstList.textContent(), "Weekend market");
+  await sortLists.press("Enter");
+  const options = page.getByRole("listbox");
+  await options.getByRole("option", { name: "Default order" }).waitFor();
+  await page.waitForFunction(
+    () => document.activeElement?.textContent === "Default order",
+  );
+  await page.keyboard.press("End");
+  await page.waitForFunction(
+    () => document.activeElement?.textContent === "Name: A–Z",
+  );
+  await page.keyboard.press("Enter");
+  await options.waitFor({ state: "hidden" });
+  await firstList.filter({ hasText: longName }).waitFor();
+  assert.equal(
+    await sortLists.evaluate((element) => element === document.activeElement),
+    true,
+  );
+  await sortLists.click();
+  await options.getByRole("option", { name: "Default order" }).click();
+  await options.waitFor({ state: "hidden" });
+  await firstList.filter({ hasText: "Weekend market" }).waitFor();
   await page.getByRole("button", { name: "New list", exact: true }).click();
   await page.getByRole("dialog").evaluate(async (dialog) => {
     await Promise.all(

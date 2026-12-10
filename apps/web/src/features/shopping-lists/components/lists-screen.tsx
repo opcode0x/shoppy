@@ -1,5 +1,14 @@
 "use client";
-import { Button, Card, Input } from "@/shared/ui";
+import {
+  Button,
+  Card,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/shared/ui";
 import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -166,19 +175,20 @@ export function ListsScreen() {
               </Button>
             ))}
           </div>
-          <label className="flex items-center gap-2 text-sm text-muted">
-            <span className="sr-only">Sort lists</span>
-            <select
-              className="!mt-0 !w-auto !bg-transparent !text-sm"
-              value={sort}
-              onChange={(event) =>
-                setSort(event.target.value as "original" | "name")
-              }
-            >
-              <option value="original">Default order</option>
-              <option value="name">Name: A–Z</option>
-            </select>
-          </label>
+          <Select
+            value={sort}
+            onValueChange={(value) => {
+              if (value === "original" || value === "name") setSort(value);
+            }}
+          >
+            <SelectTrigger aria-label="Sort lists" className="min-w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="end">
+              <SelectItem value="original">Default order</SelectItem>
+              <SelectItem value="name">Name: A–Z</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       )}
       {lists.isPending ? (
