@@ -9,7 +9,7 @@ import { offlineFiles } from "./offlineStorage";
 
 const OfflineContext = createContext<OfflineQueue | null>(null);
 const maxAge = 30 * 24 * 60 * 60 * 1000;
-const emptyStatus = { pending: 0, syncing: false, error: null };
+const emptyStatus = { pending: 0, syncing: false, error: null, recoveryBlocked: false };
 const subscribeToNothing = () => () => {};
 const getEmptyStatus = () => emptyStatus;
 
@@ -44,5 +44,5 @@ export function OfflineDataProvider({ server, userId, children }: { server: stri
 export function useOfflineStatus() {
   const queue = useContext(OfflineContext);
   const status = useSyncExternalStore(queue?.subscribe ?? subscribeToNothing, queue?.getSnapshot ?? getEmptyStatus);
-  return { ...status, retry: () => queue?.flush(sendQueuedOperation, true), discard: () => queue?.discard() };
+  return { ...status, retry: () => queue?.retry(sendQueuedOperation), discard: () => queue?.discard() };
 }

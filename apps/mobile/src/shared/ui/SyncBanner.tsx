@@ -3,16 +3,19 @@ import * as Network from "expo-network";
 import { useOfflineStatus } from "../../lib/OfflineDataProvider";
 import { usePalette } from "../design-system/theme";
 import { useTranslation } from "react-i18next";
+import { syncBannerState } from "../../lib/syncBannerState";
 
 export function SyncBanner() {
   const colors = usePalette();
   const { t } = useTranslation();
-  const { pending, syncing, error, retry, discard } = useOfflineStatus();
+  const status = useOfflineStatus();
+  const { pending, syncing, error, recoveryBlocked, retry, discard } = status;
   const network = Network.useNetworkState();
   const offline =
     network.isConnected === false || network.isInternetReachable === false;
-  if (!pending && !offline) return null;
-  const title = error
+  const banner = syncBannerState(status, offline);
+  if (!banner.visible) return null;
+  const title = banner.attention
     ? t("sync.attention")
     : syncing
       ? t("sync.syncing", { count: pending })
@@ -22,13 +25,13 @@ export function SyncBanner() {
   const details = () =>
     Alert.alert(
       title,
-      error ?? (offline ? t("sync.offlineMessage") : t("sync.savedMessage")),
+      recoveryBlocked ? t("sync.recoveryError") : error ?? (offline ? t("sync.offlineMessage") : t("sync.savedMessage")),
       [
         { text: t("common.close") },
-        ...(pending
+        ...(banner.canRetry
           ? [{ text: t("sync.retry"), onPress: () => void retry() }]
           : []),
-        ...(error && pending
+        ...(banner.canDiscard
           ? [
               {
                 text: t("sync.discard"),
@@ -61,11 +64,11 @@ export function SyncBanner() {
       <View
         style={[
           styles.dot,
-          { backgroundColor: error ? colors.destructive : colors.accent },
+          { backgroundColor: banner.attention ? colors.destructive : colors.accent },
         ]}
       />
       <Text style={[styles.text, { color: colors.ink }]}>{title}</Text>
-      {pending > 0 && (
+      {banner.showDetails && (
         <Text style={[styles.action, { color: colors.accent }]}>
           {t("sync.details")}
         </Text>

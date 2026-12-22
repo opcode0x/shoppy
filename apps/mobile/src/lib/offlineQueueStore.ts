@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { ShoppingItem } from "@shoppy/shared";
+import { itemInput, itemUpdate, type ShoppingItem } from "@shoppy/shared";
 
 export type QueuedChange = {
   id: string;
@@ -9,26 +9,67 @@ export type QueuedChange = {
   input: Record<string, any>;
 };
 type QueueFile = { read: () => Promise<string | null>; write: (value: string) => Promise<void>; remove: () => Promise<void> };
-type Status = { pending: number; syncing: boolean; error: string | null };
+export type OfflineStatus = { pending: number; syncing: boolean; error: string | null; recoveryBlocked: boolean };
+
+export class OfflineQueueRecoveryError extends Error {
+  constructor() { super("sync.recoveryError"); }
+}
+
+const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+const identifier = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+function validChange(value: unknown): value is QueuedChange {
+  if (!record(value) || !identifier(value.id) || !identifier(value.listId) || !record(value.input) || value.input.listId !== value.listId) return false;
+  switch (value.procedure) {
+    case "addItem": return record(value.input.input) && identifier(value.input.input.clientId) && itemInput.safeParse(value.input.input).success;
+    case "updateItem": return identifier(value.input.itemId) && itemUpdate.safeParse(value.input.input).success;
+    case "deleteItem": case "archiveItem": case "restoreItem": return identifier(value.input.itemId);
+    case "deleteArchived": case "archiveCompleted": return true;
+    default: return false;
+  }
+}
 
 export class OfflineQueue {
   private changes: QueuedChange[] = [];
   private listeners = new Set<() => void>();
-  private status: Status = { pending: 0, syncing: false, error: null };
+  private status: OfflineStatus = { pending: 0, syncing: false, error: null, recoveryBlocked: false };
   private blocked = false;
+  private loaded = false;
+  private loading: Promise<void> | null = null;
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(private file: QueueFile, readonly queryClient: QueryClient) {}
 
   async load() {
-    const saved = await this.file.read();
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved) as QueuedChange[];
-        if (Array.isArray(parsed)) this.changes = parsed.filter((change): change is QueuedChange => !!change && typeof change.id === "string" && typeof change.listId === "string" && typeof change.procedure === "string" && !!change.input);
-      } catch { this.blocked = true; this.update({ error: "Saved changes could not be read. Keep this app installed and contact the server administrator." }); }
+    if (this.loaded && !this.status.recoveryBlocked) return;
+    if (!this.loading) this.loading = this.readSaved().finally(() => { this.loading = null; });
+    await this.loading;
+  }
+
+  private async readSaved() {
+    try {
+      const saved = await this.file.read();
+      const parsed: unknown = saved === null ? [] : JSON.parse(saved);
+      // Validate the entire file: filtering could silently discard an operation from an older app.
+      if (!Array.isArray(parsed) || !parsed.every(validChange) || new Set(parsed.map((change) => change.id)).size !== parsed.length) throw new OfflineQueueRecoveryError();
+      this.changes = parsed;
+      this.loaded = true;
+      this.update({ pending: this.changes.length, recoveryBlocked: false, error: null });
+    } catch {
+      // Keep the original file untouched until it can be read and understood in full.
+      this.update({ recoveryBlocked: true, error: "sync.recoveryError" });
     }
-    this.update({ pending: this.changes.length });
+  }
+
+  assertWritable() {
+    if (!this.loaded || this.status.recoveryBlocked) throw new OfflineQueueRecoveryError();
+  }
+
+  async retry(send: (change: QueuedChange) => Promise<unknown>) {
+    const recovering = this.status.recoveryBlocked;
+    await this.load();
+    if (this.status.recoveryBlocked) return;
+    if (recovering) this.reapplyToCache();
+    await this.flush(send, true);
   }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
@@ -72,13 +113,15 @@ export class OfflineQueue {
     }
   }
 
-  private update(next: Partial<Status>) {
+  private update(next: Partial<OfflineStatus>) {
     this.status = { ...this.status, ...next };
     for (const listener of this.listeners) listener();
   }
 
   async enqueue(change: QueuedChange) {
+    this.assertWritable();
     const task = this.writes.then(async () => {
+      this.assertWritable();
       this.changes.push(change);
       try { await this.file.write(JSON.stringify(this.changes)); }
       catch (error) { this.changes.pop(); throw error; }
@@ -89,7 +132,7 @@ export class OfflineQueue {
   }
 
   async flush(send: (change: QueuedChange) => Promise<unknown>, force = false) {
-    if (this.status.syncing || (this.blocked && !force) || !this.changes.length) return;
+    if (!this.loaded || this.status.recoveryBlocked || this.status.syncing || (this.blocked && !force) || !this.changes.length) return;
     this.blocked = false;
     this.update({ syncing: true, error: null });
     let changed = false;
@@ -122,6 +165,7 @@ export class OfflineQueue {
   }
 
   async discard() {
+    this.assertWritable();
     this.changes = [];
     this.blocked = false;
     await this.file.remove();
