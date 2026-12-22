@@ -4,12 +4,16 @@ import { useOfflineStatus } from "../../lib/OfflineDataProvider";
 import { usePalette } from "../design-system/theme";
 import { useTranslation } from "react-i18next";
 import { syncBannerState } from "../../lib/syncBannerState";
+import { offlineErrorKey } from "../../lib/offlineQueueStore";
+import { useQueryClient } from "@tanstack/react-query";
+import type { ShoppingList } from "@shoppy/shared";
 
 export function SyncBanner() {
   const colors = usePalette();
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const status = useOfflineStatus();
-  const { pending, syncing, error, recoveryBlocked, retry, discard } = status;
+  const { pending, syncing, error, uncertainChange, retry, discard, resolveUncertain } = status;
   const network = Network.useNetworkState();
   const offline =
     network.isConnected === false || network.isInternetReachable === false;
@@ -22,14 +26,37 @@ export function SyncBanner() {
       : pending
         ? t("sync.waiting", { count: pending })
         : t("sync.offline");
+  const errorKey = offlineErrorKey(status);
+  const context = uncertainChange ? t("sync.uncertainContext", {
+    action: t(`sync.operation.${uncertainChange.procedure}`),
+    list: queryClient.getQueryData<ShoppingList[]>(["lists"])?.find((list) => list.id === uncertainChange.listId)?.name ?? t("sync.unknownList"),
+  }) : null;
+  const message = errorKey ? t(errorKey) : error ?? (offline ? t("sync.offlineMessage") : t("sync.savedMessage"));
+  const confirmResolution = (choice: "skip" | "retry") => {
+    if (!uncertainChange) return;
+    Alert.alert(
+      t(choice === "skip" ? "sync.keepServer" : "sync.sendAgain"),
+      t(choice === "skip" ? "sync.keepServerConfirm" : "sync.sendAgainConfirm"),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        { text: t(choice === "skip" ? "sync.keepServer" : "sync.sendAgain"), style: "destructive", onPress: () => void resolveUncertain(choice, uncertainChange.id) },
+      ],
+    );
+  };
   const details = () =>
     Alert.alert(
       title,
-      recoveryBlocked ? t("sync.recoveryError") : error ?? (offline ? t("sync.offlineMessage") : t("sync.savedMessage")),
+      context ? `${context}\n\n${message}` : message,
       [
         { text: t("common.close") },
         ...(banner.canRetry
           ? [{ text: t("sync.retry"), onPress: () => void retry() }]
+          : []),
+        ...(banner.canResolve
+          ? [
+              { text: t("sync.keepServer"), onPress: () => confirmResolution("skip") },
+              { text: t("sync.sendAgain"), onPress: () => confirmResolution("retry") },
+            ]
           : []),
         ...(banner.canDiscard
           ? [

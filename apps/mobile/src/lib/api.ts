@@ -2,6 +2,8 @@ import { createAuthClient } from "better-auth/react";
 import { expoClient } from "@better-auth/expo/client";
 import { apiKeyClient } from "@better-auth/api-key/client";
 import * as SecureStore from "expo-secure-store";
+import * as Network from "expo-network";
+import { confirmedMutationRejection, mutateWithQueue, sendWhenReachable } from "./queuedMutation";
 import type { ListInvitation, ListSharing, ShoppingItem, ShoppingList, ShoppingListIcon } from "@shoppy/shared";
 import type { ItemValues } from "../features/lists/hooks/useItemMutations";
 import { getActiveQueue, type QueuedChange } from "./offlineQueueStore";
@@ -50,43 +52,34 @@ const cachedItem = (listId: string, itemId: string) => {
   return ([false, true] as const).flatMap((archived) => cache?.getQueryData<ShoppingItem[]>(["items", listId, archived]) ?? []).find((item) => item.id === itemId);
 };
 async function queuedMutation<T>(change: QueuedChange, fallback: () => T, event?: string): Promise<T> {
-  const queue = getActiveQueue();
-  queue?.assertWritable();
-  if (queue?.hasPending()) {
-    await queue.enqueue(change);
-    if (event) recordAppEvent(event);
-    return fallback();
-  }
-  try {
-    const result = await sendQueuedOperation(change) as T;
-    if (event) recordAppEvent(event);
-    return result;
-  }
-  catch (error) {
-    if (!isNetworkError(error) || !queue) throw error;
-    await queue.enqueue(change);
-    if (event) recordAppEvent(event);
-    return fallback();
-  }
+  const result = await mutateWithQueue(getActiveQueue(), change, () => sendQueuedOperation(change) as Promise<T>, fallback);
+  if (event) recordAppEvent(event);
+  return result;
 }
 export async function sendQueuedOperation(change: QueuedChange) {
-  try {
-    const client = trpc();
-    switch (change.procedure) {
-      case "addItem": return await client.addItem.mutate(change.input as any);
-      case "updateItem": return await client.updateItem.mutate(change.input as any);
-      case "deleteItem": return await client.deleteItem.mutate(change.input as any);
-      case "deleteArchived": return await client.deleteArchived.mutate(change.input as any);
-      case "archiveItem": return await client.archiveItem.mutate(change.input as any);
-      case "archiveCompleted": return await client.archiveCompleted.mutate(change.input as any);
-      case "restoreItem": return await client.restoreItem.mutate(change.input as any);
+  return sendWhenReachable(Network.getNetworkStateAsync, async () => {
+    try {
+      const client = trpc();
+      switch (change.procedure) {
+        case "addItem": return await client.addItem.mutate(change.input as any);
+        case "updateItem": return await client.updateItem.mutate(change.input as any);
+        case "deleteItem": return await client.deleteItem.mutate(change.input as any);
+        case "deleteArchived": return await client.deleteArchived.mutate(change.input as any);
+        case "archiveItem": return await client.archiveItem.mutate(change.input as any);
+        case "archiveCompleted": return await client.archiveCompleted.mutate(change.input as any);
+        case "restoreItem": return await client.restoreItem.mutate(change.input as any);
+      }
     }
-  }
-  catch (error) {
-    if (change.procedure === "deleteItem" && isNotFoundError(error)) return;
-    if (isNetworkError(error)) throw Object.assign(error instanceof Error ? error : new Error("Server unavailable"), { networkFailure: true });
-    throw error;
-  }
+    catch (error) {
+      if (change.procedure === "deleteItem" && isNotFoundError(error)) return;
+      if (isNetworkError(error)) throw Object.assign(error instanceof Error ? error : new Error("Server unavailable"), { networkFailure: true });
+      const status = (error as { data?: { httpStatus?: number } })?.data?.httpStatus;
+      if (confirmedMutationRejection(change.procedure, status)) {
+        throw Object.assign(error instanceof Error ? error : new Error("Change rejected"), { definitelyNotSent: true });
+      }
+      throw error;
+    }
+  });
 }
 const itemChange = (change: Omit<QueuedChange, "id">): QueuedChange => ({ id: clientId(), ...change });
 export const api = {

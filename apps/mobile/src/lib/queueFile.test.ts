@@ -80,7 +80,7 @@ test("an interrupted Android enqueue leaves only acknowledged offline edits avai
   fault.write = true;
   await assert.rejects(queue.enqueue({ ...operation, id: "unsaved" }), /interrupted write/);
   assert.equal(queue.getSnapshot().pending, 1);
-  assert.equal(JSON.parse(files.get(path)!)[0].id, "saved");
+  assert.equal(JSON.parse(files.get(path)!).changes[0].id, "saved");
   assert.equal(files.has(`${path}.next`), true);
   const restarted = new OfflineQueue(createQueueFile(fs, directory, path, "android"), new QueryClient());
   await restarted.load();
@@ -89,5 +89,5 @@ test("an interrupted Android enqueue leaves only acknowledged offline edits avai
   const sent: string[] = [];
   await restarted.flush(async (change) => { sent.push(change.id); });
   assert.deepEqual(sent, ["saved"]);
-  assert.equal(await file.read(), "[]");
+  assert.deepEqual(JSON.parse((await file.read())!).changes, []);
 });

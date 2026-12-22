@@ -30,7 +30,7 @@ test("queued item changes survive a restart and replay in order", async () => {
   await after.flush(async (operation) => { sent.push(operation.id); });
   assert.deepEqual(sent, ["op-1", "op-2"]);
   assert.equal(after.getSnapshot().pending, 0);
-  assert.equal(await file.read(), "[]");
+  assert.deepEqual(JSON.parse((await file.read())!).changes, []);
 });
 
 test("network failures preserve queued changes; server errors require an explicit retry", async () => {
@@ -38,10 +38,10 @@ test("network failures preserve queued changes; server errors require an explici
   const queue = new OfflineQueue(file, new QueryClient());
   await queue.load();
   await queue.enqueue(change("op-1", "deleteItem", { listId: "list-1", itemId: "milk-1" }));
-  await queue.flush(async () => { throw Object.assign(new Error("offline"), { networkFailure: true }); });
+  await queue.flush(async () => { throw Object.assign(new Error("offline"), { networkFailure: true, definitelyNotSent: true }); });
   assert.equal(queue.getSnapshot().pending, 1);
   assert.equal(queue.getSnapshot().error, null);
-  await queue.flush(async () => { throw new Error("Access removed"); });
+  await queue.flush(async () => { throw Object.assign(new Error("Access removed"), { definitelyNotSent: true }); });
   assert.equal(queue.getSnapshot().error, "Access removed");
   let attempts = 0;
   await queue.flush(async () => { attempts++; });
@@ -117,8 +117,8 @@ test("transient read failure blocks edits; explicit retry rereads, reapplies and
     sent.push(operation.id);
   });
   assert.deepEqual(sent, ["saved-op"]);
-  assert.equal(saved, "[]");
-  assert.deepEqual(queue.getSnapshot(), { pending: 0, syncing: false, error: null, recoveryBlocked: false });
+  assert.deepEqual(JSON.parse(saved).changes, []);
+  assert.deepEqual(queue.getSnapshot(), { pending: 0, syncing: false, error: null, recoveryBlocked: false, localIssue: null, uncertainChange: null });
   await queue.enqueue(change("new-op", "deleteItem", { listId: "list-1", itemId: "milk-1" }));
   assert.equal(queue.getSnapshot().pending, 1);
 });
@@ -135,7 +135,7 @@ test("missing and valid empty files allow normal edits, and repeated load does n
     assert.equal(queue.getSnapshot().recoveryBlocked, false);
     assert.equal(queue.getSnapshot().pending, 1);
     await queue.flush(async (operation) => { assert.equal(operation.id, valid.id); });
-    assert.equal(await file.read(), "[]");
+    assert.deepEqual(JSON.parse((await file.read())!).changes, []);
   }
 });
 
