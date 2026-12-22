@@ -51,6 +51,7 @@ const cachedItem = (listId: string, itemId: string) => {
 };
 async function queuedMutation<T>(change: QueuedChange, fallback: () => T, event?: string): Promise<T> {
   const queue = getActiveQueue();
+  queue?.assertWritable();
   if (queue?.hasPending()) {
     await queue.enqueue(change);
     if (event) recordAppEvent(event);

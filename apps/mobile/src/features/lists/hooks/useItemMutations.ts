@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { ShoppingItem } from "@shoppy/shared";
 import { api } from "../../../lib/api";
+import { OfflineQueueRecoveryError } from "../../../lib/offlineQueueStore";
 import { listKeys } from "../model/queryKeys";
 
 export type ItemValues = { name: string; category: string | null; description: string | null; quantity: string | null; productUrl: string | null };
@@ -26,7 +27,7 @@ export function useItemMutations(listId: string) {
   const activeKey = listKeys.items(listId, false);
   const archivedKey = listKeys.items(listId, true);
   const refreshLists = () => { void queryClient.invalidateQueries({ queryKey: listKeys.all }); };
-  const reportError = (title: string, error: unknown) => Alert.alert(title, error instanceof Error ? error.message : t("common.retry"));
+  const reportError = (title: string, error: unknown) => Alert.alert(title, error instanceof OfflineQueueRecoveryError ? t("sync.recoveryError") : error instanceof Error ? error.message : t("common.retry"));
 
   const mutate = async (item: ShoppingItem, targetArchived: boolean | null, optimistic: ShoppingItem | null, send: () => Promise<ShoppingItem | void>, errorTitle: string) => {
     if (pendingItems.current.has(item.id) || clearingArchived.current) return false;

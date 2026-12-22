@@ -22,6 +22,7 @@ import { PageHeader } from "../../../shared/ui/PageHeader";
 import { useServer } from "../../../lib/ServerProvider";
 import { useOfflineStatus } from "../../../lib/OfflineDataProvider";
 import { clearOfflineFiles } from "../../../lib/offlineStorage";
+import { getActiveQueue } from "../../../lib/offlineQueueStore";
 import { unregisterCurrentPushToken } from "../../../lib/usePushNotifications";
 import {
   analyticsConfigured,
@@ -53,8 +54,11 @@ export default function AccountScreen() {
   const { client: authClient, url: baseURL } = useServer();
   const queryClient = useQueryClient();
   const { data: session } = authClient.useSession();
-  const { pending, discard } = useOfflineStatus();
+  const { pending, recoveryBlocked, discard } = useOfflineStatus();
   const signOut = async () => {
+    // The first queue read may still be in progress; absence is not proof that there are no edits.
+    const queue = getActiveQueue();
+    const preserveQueue = !queue || queue.getSnapshot().recoveryBlocked;
     try {
       await unregisterCurrentPushToken(authClient, baseURL).catch((error) =>
         console.warn("Push unregistration failed", error),
@@ -62,9 +66,9 @@ export default function AccountScreen() {
       const result = await authClient.signOut();
       if (result.error)
         throw new Error(result.error.message ?? t("account.signOutError"));
-      if (pending) await discard();
+      if (pending && !preserveQueue) await discard();
       queryClient.clear();
-      if (session?.user.id) await clearOfflineFiles(baseURL, session.user.id);
+      if (session?.user.id) await clearOfflineFiles(baseURL, session.user.id, preserveQueue);
     } catch (error) {
       Alert.alert(
         t("account.signOutError"),
@@ -75,9 +79,11 @@ export default function AccountScreen() {
   const confirmSignOut = () =>
     Alert.alert(
       t("account.signOutConfirm"),
-      pending
-        ? t("account.signOutPending", { count: pending })
-        : t("account.signOutSaved"),
+      recoveryBlocked
+        ? t("sync.recoveryError")
+        : pending
+          ? t("account.signOutPending", { count: pending })
+          : t("account.signOutSaved"),
       [
         { text: t("common.cancel") },
         {

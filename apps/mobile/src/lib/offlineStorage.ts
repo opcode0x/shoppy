@@ -1,5 +1,7 @@
 import * as FileSystem from "expo-file-system/legacy";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
+import { Platform } from "react-native";
+import { createQueueFile } from "./queueFile";
 
 const root = `${FileSystem.documentDirectory}shoppy-offline/`;
 const safeName = (value: string) => encodeURIComponent(value).slice(0, 180);
@@ -21,7 +23,7 @@ export function offlineFiles(server: string, userId: string) {
   const cache = fileFor(server, userId, "cache");
   const queue = fileFor(server, userId, "queue");
   return {
-    queue: { read: () => read(queue), write: (value: string) => write(queue, value), remove: () => remove(queue) },
+    queue: createQueueFile(FileSystem, root, queue, Platform.OS),
     persister: createAsyncStoragePersister({
       key: `shoppy-${safeName(`${userId}|${server}`)}`,
       storage: { getItem: () => read(cache), setItem: (_key, value) => write(cache, value), removeItem: () => remove(cache) },
@@ -29,7 +31,8 @@ export function offlineFiles(server: string, userId: string) {
   };
 }
 
-export async function clearOfflineFiles(server: string, userId: string) {
+export async function clearOfflineFiles(server: string, userId: string, preserveQueue = false) {
   const files = offlineFiles(server, userId);
-  await Promise.all([files.persister.removeClient(), files.queue.remove()]);
+  await files.persister.removeClient();
+  if (!preserveQueue) await files.queue.remove();
 }
