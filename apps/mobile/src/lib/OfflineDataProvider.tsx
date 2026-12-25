@@ -9,13 +9,13 @@ import { offlineFiles } from "./offlineStorage";
 
 const OfflineContext = createContext<OfflineQueue | null>(null);
 const maxAge = 30 * 24 * 60 * 60 * 1000;
-const emptyStatus = { pending: 0, syncing: false, error: null, recoveryBlocked: false };
+const emptyStatus = { pending: 0, syncing: false, error: null, recoveryBlocked: false, localIssue: null, uncertainChange: null };
 const subscribeToNothing = () => () => {};
 const getEmptyStatus = () => emptyStatus;
 
 function QueueEffects({ queue, children }: { queue: OfflineQueue; children: ReactNode }) {
   useEffect(() => {
-    const flush = () => { void queue.flush(sendQueuedOperation); };
+    const flush = () => { void queue.flushInBackground(sendQueuedOperation); };
     const network = Network.addNetworkStateListener((state) => { if (state.isConnected && state.isInternetReachable !== false) flush(); });
     const app = AppState.addEventListener("change", (state) => { if (state === "active") flush(); });
     const retry = setInterval(() => { if (queue.hasPending() && AppState.currentState === "active") flush(); }, 15_000);
@@ -36,7 +36,7 @@ export function OfflineDataProvider({ server, userId, children }: { server: stri
     maxAge,
     buster: "shoppy-offline-v1",
     dehydrateOptions: { shouldDehydrateQuery: (query) => query.state.status === "success" && ["lists", "items", "invitations", "sharing"].includes(String(query.queryKey[0])) },
-  }} onSuccess={async () => { await resources.queue.load(); resources.queue.reapplyToCache(); setActiveQueue(resources.queue); void resources.queue.flush(sendQueuedOperation); }}>
+  }} onSuccess={async () => { await resources.queue.load(); resources.queue.reapplyToCache(); setActiveQueue(resources.queue); void resources.queue.flushInBackground(sendQueuedOperation); }}>
     <QueueEffects queue={resources.queue}>{children}</QueueEffects>
   </PersistQueryClientProvider>;
 }
@@ -44,5 +44,5 @@ export function OfflineDataProvider({ server, userId, children }: { server: stri
 export function useOfflineStatus() {
   const queue = useContext(OfflineContext);
   const status = useSyncExternalStore(queue?.subscribe ?? subscribeToNothing, queue?.getSnapshot ?? getEmptyStatus);
-  return { ...status, retry: () => queue?.retry(sendQueuedOperation), discard: () => queue?.discard() };
+  return { ...status, retry: () => queue?.retry(sendQueuedOperation), discard: () => queue?.discard(), resolveUncertain: (choice: "skip" | "retry", changeId: string) => queue?.resolveUncertain(choice, sendQueuedOperation, changeId) };
 }
