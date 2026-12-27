@@ -48,7 +48,7 @@ export function useLiveChanges(client: ServerClient, serverURL: string, userId?:
         timeoutBeforeConnection: 0,
         pollingInterval: 3_000,
       });
-      stream.addEventListener("open", () => { void getActiveQueue()?.flush(sendQueuedOperation); scheduleRefresh(); });
+      stream.addEventListener("open", () => { void getActiveQueue()?.flushInBackground(sendQueuedOperation); scheduleRefresh(); });
       stream.addEventListener("message", (event) => {
         try {
           const change = JSON.parse(event.data ?? "") as ShoppingChange;

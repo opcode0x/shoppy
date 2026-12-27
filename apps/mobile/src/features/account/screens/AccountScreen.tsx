@@ -22,7 +22,7 @@ import { PageHeader } from "../../../shared/ui/PageHeader";
 import { useServer } from "../../../lib/ServerProvider";
 import { useOfflineStatus } from "../../../lib/OfflineDataProvider";
 import { clearOfflineFiles } from "../../../lib/offlineStorage";
-import { getActiveQueue } from "../../../lib/offlineQueueStore";
+import { getActiveQueue, offlineErrorKey } from "../../../lib/offlineQueueStore";
 import { unregisterCurrentPushToken } from "../../../lib/usePushNotifications";
 import {
   analyticsConfigured,
@@ -54,11 +54,13 @@ export default function AccountScreen() {
   const { client: authClient, url: baseURL } = useServer();
   const queryClient = useQueryClient();
   const { data: session } = authClient.useSession();
-  const { pending, recoveryBlocked, discard } = useOfflineStatus();
+  const offlineStatus = useOfflineStatus();
+  const { pending, discard } = offlineStatus;
+  const syncErrorKey = offlineErrorKey(offlineStatus);
   const signOut = async () => {
     // The first queue read may still be in progress; absence is not proof that there are no edits.
     const queue = getActiveQueue();
-    const preserveQueue = !queue || queue.getSnapshot().recoveryBlocked;
+    const preserveQueue = !queue || queue.shouldPreserveOnSignOut();
     try {
       await unregisterCurrentPushToken(authClient, baseURL).catch((error) =>
         console.warn("Push unregistration failed", error),
@@ -66,7 +68,7 @@ export default function AccountScreen() {
       const result = await authClient.signOut();
       if (result.error)
         throw new Error(result.error.message ?? t("account.signOutError"));
-      if (pending && !preserveQueue) await discard();
+      if (pending && !preserveQueue && !(await discard())) return;
       queryClient.clear();
       if (session?.user.id) await clearOfflineFiles(baseURL, session.user.id, preserveQueue);
     } catch (error) {
@@ -79,8 +81,8 @@ export default function AccountScreen() {
   const confirmSignOut = () =>
     Alert.alert(
       t("account.signOutConfirm"),
-      recoveryBlocked
-        ? t("sync.recoveryError")
+      syncErrorKey
+        ? t(syncErrorKey)
         : pending
           ? t("account.signOutPending", { count: pending })
           : t("account.signOutSaved"),
