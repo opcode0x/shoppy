@@ -6,6 +6,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import { expo } from "@better-auth/expo";
 import { postgres, sqlite } from "./db.js";
+import { mobileSessionPolicy } from "./mobile-session.js";
 
 const primaryURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 export const mcpResource = process.env.SHOPPY_MCP_RESOURCE ?? new URL("/mcp", primaryURL).href;
@@ -14,6 +15,7 @@ const extraOrigins = process.env.BETTER_AUTH_TRUSTED_ORIGINS?.split(",").map((or
 const allowedHosts = [...new Set([primaryURL, ...extraOrigins].map((origin) => new URL(origin).host))];
 
 export const auth = betterAuth({
+  ...mobileSessionPolicy,
   database: postgres ?? sqlite!,
   baseURL: { allowedHosts, protocol: "auto" },
   secret: process.env.BETTER_AUTH_SECRET,

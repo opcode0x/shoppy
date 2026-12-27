@@ -5,6 +5,7 @@ import { useColorScheme } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ServerProvider, useServer } from "../lib/ServerProvider";
+import { MobileSessionProvider, useMobileSession } from "../lib/MobileSessionProvider";
 import { OfflineDataProvider } from "../lib/OfflineDataProvider";
 import { useLiveChanges } from "../lib/useLiveChanges";
 import { usePushNotifications } from "../lib/usePushNotifications";
@@ -15,8 +16,9 @@ import "../i18n";
 const queryClient = new QueryClient();
 
 function SignedInNavigation({ client, url, userId }: { client: ReturnType<typeof useServer>["client"]; url: string; userId: string }) {
-  useLiveChanges(client, url, userId);
-  usePushNotifications(client, url, userId);
+  const { authenticated } = useMobileSession();
+  useLiveChanges(client, url, authenticated ? userId : undefined);
+  usePushNotifications(client, url, authenticated ? userId : undefined);
   const colors = usePalette();
   return <Stack key={url} screenOptions={{ headerLargeTitle: false, headerBackTitle: "Lists", headerTintColor: colors.accent, headerShadowVisible: false, headerStyle: { backgroundColor: colors.background }, contentStyle: { backgroundColor: colors.background } }}>
     <Stack.Screen name="index" options={{ headerShown: false }} />
@@ -25,15 +27,15 @@ function SignedInNavigation({ client, url, userId }: { client: ReturnType<typeof
     <Stack.Screen name="list/[id]/sharing" options={{ headerShown: false }} />
     <Stack.Screen name="list/[id]/archived" options={{ headerShown: false }} />
     <Stack.Screen name="invite/[token]" options={{ headerShown: false }} />
-    <Stack.Protected guard={false}><Stack.Screen name="sign-in" /></Stack.Protected>
+    <Stack.Screen name="sign-in" options={{ presentation: "modal", headerShown: false }} />
   </Stack>;
 }
 
 function ConfiguredNavigation() {
   const { client, url } = useServer();
-  const { data: session } = client.useSession();
-  if (session?.user.id) return <OfflineDataProvider key={`${url}:${session.user.id}`} server={url} userId={session.user.id}>
-    <SignedInNavigation client={client} url={url} userId={session.user.id} />
+  const { identity } = useMobileSession();
+  if (identity) return <OfflineDataProvider key={`${url}:${identity.id}`} server={url} userId={identity.id}>
+    <SignedInNavigation client={client} url={url} userId={identity.id} />
   </OfflineDataProvider>;
   return <Stack screenOptions={{ headerShown: false }}>
     <Stack.Screen name="sign-in" />
@@ -68,7 +70,7 @@ function AppNavigation() {
 
 function ServerNavigation() {
   const { url, hasServer } = useServer();
-  return <AppNavigation key={`${url}:${hasServer}`} />;
+  return <MobileSessionProvider key={`${url}:${hasServer}`}><AppNavigation key={url} /></MobileSessionProvider>;
 }
 
 export default function RootLayout() { return <ServerProvider><ServerNavigation /></ServerProvider>; }

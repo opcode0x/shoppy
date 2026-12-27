@@ -13,10 +13,10 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
 import * as Haptics from "expo-haptics";
-import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { router, useLocalSearchParams } from "expo-router";
 import { FormField } from "../../../shared/ui/FormField";
+import { useMobileSession } from "../../../lib/MobileSessionProvider";
 import { useServer } from "../../../lib/ServerProvider";
 import { PressScale } from "../../../shared/ui/PressScale";
 import { usePalette } from "../../../shared/design-system/theme";
@@ -25,20 +25,19 @@ export default function SignInScreen() {
   const { returnTo } = useLocalSearchParams<{ returnTo?: string }>();
   const colors = usePalette();
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  const { client, url, hasServer, changeServer } = useServer();
+  const { url, hasServer, changeServer } = useServer();
+  const { identity, signIn, authBusy } = useMobileSession();
   const [serverInput, setServerInput] = useState("");
   const [editingServer, setEditingServer] = useState(false);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(identity?.email ?? "");
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
-  const canSubmit = hasServer && !!email.trim() && !!password;
+  const canSubmit = hasServer && !authBusy && !!email.trim() && !!password;
   const saveServer = async () => {
-    if (pending) return;
+    if (pending || authBusy) return;
     setPending(true);
     try {
       await changeServer(serverInput);
-      queryClient.clear();
       setEditingServer(false);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (error) {
@@ -54,25 +53,11 @@ export default function SignInScreen() {
     if (!canSubmit || pending) return;
     setPending(true);
     try {
-      const result = await client.signIn.email({
-        email: email.trim(),
-        password,
-      });
-      if (result.error)
-        Alert.alert(
-          t("signin.continueError"),
-          result.error.message ?? t("common.retry"),
-        );
-      else {
-        void Haptics.notificationAsync(
-          Haptics.NotificationFeedbackType.Success,
-        );
-        if (
-          typeof returnTo === "string" &&
-          /^\/invite\/[0-9a-f]{64}\?server=/.test(returnTo)
-        )
-          router.replace(returnTo as `/invite/${string}`);
-      }
+      await signIn(email.trim(), password);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      if (typeof returnTo === "string" && /^\/invite\/[0-9a-f]{64}\?server=/.test(returnTo))
+        router.replace(returnTo as `/invite/${string}`);
+      else router.replace("/");
     } catch (error) {
       const message =
         error instanceof Error ? error.message : t("common.retry");
@@ -106,7 +91,7 @@ export default function SignInScreen() {
                 {t("signin.title")}
               </Text>
               <Text style={[styles.subtitle, { color: colors.secondary }]}>
-                {t("signin.subtitle")}
+                {t(identity ? "signin.resumeHint" : "signin.subtitle")}
               </Text>
             </View>
             <View style={styles.form}>
@@ -167,7 +152,7 @@ export default function SignInScreen() {
                     />
                     <PressScale
                       onPress={() => void saveServer()}
-                      disabled={pending || !serverInput.trim()}
+                      disabled={pending || authBusy || !serverInput.trim()}
                       style={[
                         styles.serverSave,
                         { backgroundColor: colors.accentSoft },
@@ -234,6 +219,9 @@ export default function SignInScreen() {
                   {pending ? t("common.pleaseWait") : t("signin.signIn")}
                 </Text>
               </PressScale>
+              {identity && <PressScale accessibilityLabel={t("signin.continueOffline")} onPress={() => router.replace("/")} disabled={pending || authBusy} style={styles.serverSave}>
+                <Text style={[styles.serverAction, { color: colors.accent }]}>{t("signin.continueOffline")}</Text>
+              </PressScale>}
               <Text style={[styles.accountHint, { color: colors.secondary }]}>
                 {t("signin.accountHint")}
               </Text>
