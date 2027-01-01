@@ -22,7 +22,7 @@
     "expo-localization": "~57.0.2",
     "expo-network": "~57.0.0",
     "expo-notifications": "~57.0.22",
-    "expo-router": "~57.0.24",
+    "expo-router": "~57.0.32",
     "expo-secure-store": "~57.0.0",
     "expo-splash-screen": "~57.0.9",
     "expo-status-bar": "~57.0.1",
@@ -51,7 +51,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/lib/*.test.ts"
+    "test": "node --import tsx --test src/lib/*.test.ts",
+    "postinstall": "node scripts/patch-query-decoder.mjs"
   },
   "private": true,
   "license": "MIT"
