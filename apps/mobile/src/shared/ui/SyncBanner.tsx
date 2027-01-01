@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import * as Network from "expo-network";
 import { useOfflineStatus } from "../../lib/OfflineDataProvider";
@@ -13,13 +14,13 @@ export function SyncBanner() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const status = useOfflineStatus();
-  const { pending, syncing, error, uncertainChange, retry, discard, resolveUncertain } = status;
+  const { pending, syncing, error, authenticationRequired, uncertainChange, retry, discard, resolveUncertain } = status;
   const network = Network.useNetworkState();
   const offline =
-    network.isConnected === false || network.isInternetReachable === false;
+    network.isConnected === false || network.isInternetReachable === false || status.connectionUnavailable;
   const banner = syncBannerState(status, offline);
   if (!banner.visible) return null;
-  const title = banner.attention
+  const title = authenticationRequired ? t("sync.authRequired") : banner.attention
     ? t("sync.attention")
     : syncing
       ? t("sync.syncing", { count: pending })
@@ -31,7 +32,7 @@ export function SyncBanner() {
     action: t(`sync.operation.${uncertainChange.procedure}`),
     list: queryClient.getQueryData<ShoppingList[]>(["lists"])?.find((list) => list.id === uncertainChange.listId)?.name ?? t("sync.unknownList"),
   }) : null;
-  const message = errorKey ? t(errorKey) : error ?? (offline ? t("sync.offlineMessage") : t("sync.savedMessage"));
+  const message = authenticationRequired ? t("sync.authMessage") : errorKey ? t(errorKey) : error ?? (offline ? t("sync.offlineMessage") : t("sync.savedMessage"));
   const confirmResolution = (choice: "skip" | "retry") => {
     if (!uncertainChange) return;
     Alert.alert(
@@ -49,6 +50,7 @@ export function SyncBanner() {
       context ? `${context}\n\n${message}` : message,
       [
         { text: t("common.close") },
+        ...(authenticationRequired ? [{ text: t("signin.signIn"), onPress: () => router.push("/sign-in") }] : []),
         ...(banner.canRetry
           ? [{ text: t("sync.retry"), onPress: () => void retry() }]
           : []),

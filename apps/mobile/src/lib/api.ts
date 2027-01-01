@@ -6,9 +6,11 @@ import * as Network from "expo-network";
 import { confirmedMutationRejection, mutateWithQueue, sendWhenReachable } from "./queuedMutation";
 import type { ListInvitation, ListSharing, ShoppingItem, ShoppingList, ShoppingListIcon } from "@shoppy/shared";
 import type { ItemValues } from "../features/lists/hooks/useItemMutations";
-import { getActiveQueue, type QueuedChange } from "./offlineQueueStore";
+import { getActiveQueue, setActiveQueue, type QueuedChange } from "./offlineQueueStore";
 import { recordAppEvent } from "./analytics";
-import { isNetworkError, isNotFoundError, resetTrpcClient, trpc } from "../shared/api/trpc";
+import { AuthenticationRequiredError, getActiveSession, isConfirmedAuthenticationError } from "./mobileSessionState";
+import { getQueueOwner } from "./queueAccess";
+import { isNetworkError, isNotFoundError, resetTrpcClient, trpc, type RequestOwner } from "../shared/api/trpc";
 
 const localExpoHost = (host: string) => {
   const parts = host.split(".").map(Number);
@@ -31,10 +33,11 @@ export function normalizeServerURL(input: string): string {
   }
   return url.origin;
 }
-const storagePrefix = (url: string) => url === defaultBaseURL ? "shoppy" : `shoppy_${Array.from(url).map((character) => character.charCodeAt(0).toString(16).padStart(2, "0")).join("")}`;
+export const storagePrefix = (url: string) => url === defaultBaseURL ? "shoppy" : `shoppy_${Array.from(url).map((character) => character.charCodeAt(0).toString(16).padStart(2, "0")).join("")}`;
 export function createServerClient(baseURL: string) {
   return createAuthClient({
     baseURL,
+    fetchOptions: { timeout: 15_000, headers: { "x-shoppy-client": "mobile" } },
     plugins: [expoClient({ scheme: "shoppy", storagePrefix: storagePrefix(baseURL), storage: SecureStore }), apiKeyClient()],
   });
 }
@@ -42,6 +45,8 @@ export type ServerClient = ReturnType<typeof createServerClient>;
 export let baseURL = defaultBaseURL;
 export let authClient: ServerClient = createServerClient(defaultBaseURL);
 export function selectServer(url: string) {
+  getActiveSession()?.dispose();
+  setActiveQueue(null);
   baseURL = url;
   authClient = createServerClient(url);
   resetTrpcClient();
@@ -52,14 +57,22 @@ const cachedItem = (listId: string, itemId: string) => {
   return ([false, true] as const).flatMap((archived) => cache?.getQueryData<ShoppingItem[]>(["items", listId, archived]) ?? []).find((item) => item.id === itemId);
 };
 async function queuedMutation<T>(change: QueuedChange, fallback: () => T, event?: string): Promise<T> {
-  const result = await mutateWithQueue(getActiveQueue(), change, () => sendQueuedOperation(change) as Promise<T>, fallback);
+  const queue = getActiveQueue();
+  const owner = queue ? getQueueOwner(queue) : undefined;
+  if (owner && (getActiveSession() !== owner.access || !owner.access.matchesIdentity(owner.userId))) throw new AuthenticationRequiredError();
+  const localResult = fallback(); // Capture this account's cache before any asynchronous transition.
+  const result = await mutateWithQueue(queue, change, () => sendQueuedOperation(change, owner) as Promise<T>, () => localResult);
   if (event) recordAppEvent(event);
   return result;
 }
-export async function sendQueuedOperation(change: QueuedChange) {
+export async function sendQueuedOperation(change: QueuedChange, owner?: RequestOwner) {
+  const access = owner?.access ?? getActiveSession();
+  const userId = owner?.userId ?? access?.getSnapshot().identity?.id;
+  if (!access || !userId) throw new AuthenticationRequiredError();
+  const binding = { access, userId }; // Capture ownership before asynchronous connectivity lookup.
   return sendWhenReachable(Network.getNetworkStateAsync, async () => {
     try {
-      const client = trpc();
+      const client = trpc(binding);
       switch (change.procedure) {
         case "addItem": return await client.addItem.mutate(change.input as any);
         case "updateItem": return await client.updateItem.mutate(change.input as any);
@@ -71,6 +84,7 @@ export async function sendQueuedOperation(change: QueuedChange) {
       }
     }
     catch (error) {
+      if (isConfirmedAuthenticationError(error)) throw new AuthenticationRequiredError();
       if (change.procedure === "deleteItem" && isNotFoundError(error)) return;
       if (isNetworkError(error)) throw Object.assign(error instanceof Error ? error : new Error("Server unavailable"), { networkFailure: true });
       const status = (error as { data?: { httpStatus?: number } })?.data?.httpStatus;

@@ -2,8 +2,8 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import EventSource from "react-native-sse";
-import { sendQueuedOperation, type ServerClient } from "./api";
-import { getActiveQueue } from "./offlineQueueStore";
+import { getActiveSession } from "./mobileSessionState";
+import { type ServerClient } from "./api";
 
 type ShoppingChange = { listId?: string };
 
@@ -41,14 +41,19 @@ export function useLiveChanges(client: ServerClient, serverURL: string, userId?:
       if (!refreshTimer) refreshTimer = setTimeout(refresh, 100);
     };
 
-    void client.getCookie().then((cookie) => {
+    const access = getActiveSession();
+    if (!access || access.server !== serverURL) return;
+    let cookie: string;
+    try { cookie = access!.capture(userId).cookie; } catch { return; }
+    const stopWhenUnauthenticated = access!.subscribe(() => { if (!access!.canSend(userId)) stream?.close(); });
+    {
       if (disposed || !cookie) return;
       stream = new EventSource(`${serverURL}/api/events`, {
         headers: { Cookie: cookie },
         timeoutBeforeConnection: 0,
         pollingInterval: 3_000,
       });
-      stream.addEventListener("open", () => { void getActiveQueue()?.flushInBackground(sendQueuedOperation); scheduleRefresh(); });
+      stream.addEventListener("open", () => { scheduleRefresh(); });
       stream.addEventListener("message", (event) => {
         try {
           const change = JSON.parse(event.data ?? "") as ShoppingChange;
@@ -56,10 +61,11 @@ export function useLiveChanges(client: ServerClient, serverURL: string, userId?:
         } catch { scheduleRefresh(); }
       });
       if (suspended) stream.close();
-    }).catch(() => {});
+    }
 
     const appState = AppState.addEventListener("change", (state) => {
       if (state === "active") {
+        if (!access!.canSend(userId)) { stream?.close(); return; }
         if (suspended) stream?.open();
         suspended = false;
         scheduleRefresh();
@@ -70,6 +76,7 @@ export function useLiveChanges(client: ServerClient, serverURL: string, userId?:
     });
     return () => {
       disposed = true;
+      stopWhenUnauthenticated();
       appState.remove();
       stream?.close();
       if (refreshTimer) clearTimeout(refreshTimer);

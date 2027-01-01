@@ -27,8 +27,8 @@ export async function mutateWithQueue<T>(queue: OfflineQueue | null, change: Que
   }
   try { return await send(); }
   catch (error) {
-    const failure = error as { networkFailure?: boolean; definitelyNotSent?: boolean };
-    if (!failure?.networkFailure || !queue) throw error;
+    const failure = error as { networkFailure?: boolean; authenticationRequired?: boolean; definitelyNotSent?: boolean };
+    if (!queue || (!failure?.networkFailure && !failure?.authenticationRequired)) throw error;
     // A lost response from an online attempt must not turn into a silently replayable change.
     await queue.enqueue(change, !failure.definitelyNotSent);
     return fallback();

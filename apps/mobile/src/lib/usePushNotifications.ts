@@ -4,25 +4,29 @@ import { router } from "expo-router";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
+import { getActiveSession } from "./mobileSessionState";
 import type { ServerClient } from "./api";
 
 Notifications.setNotificationHandler({ handleNotification: async () => ({
   shouldShowBanner: false, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false,
 }) });
-let registeredToken: string | undefined;
+let registration: { token: string; cookie: string; server: string } | undefined;
 export async function unregisterCurrentPushToken(client: ServerClient, serverURL: string) {
-  if (!registeredToken) return;
-  const cookie = await client.getCookie();
-  if (!cookie) return;
-  const response = await fetch(`${serverURL}/api/push-token`, { method: "DELETE", headers: { Cookie: cookie, "Content-Type": "application/json" }, body: JSON.stringify({ token: registeredToken }) });
-  if (response.ok) registeredToken = undefined;
+  const current = registration;
+  if (!current || current.server !== serverURL) return;
+  const response = await fetch(`${serverURL}/api/push-token`, { method: "DELETE", headers: { Cookie: current.cookie, "Content-Type": "application/json" }, body: JSON.stringify({ token: current.token }) });
+  if (response.ok && registration === current) registration = undefined;
 }
 
-export function usePushNotifications(client: ServerClient, serverURL: string, userId: string) {
+export function usePushNotifications(client: ServerClient, serverURL: string, userId?: string) {
   useEffect(() => {
-    if (Platform.OS === "web" || !Device.isDevice) return;
+    if (!userId || Platform.OS === "web" || !Device.isDevice) return;
     let disposed = false;
     let token: string | undefined;
+    let cookie: string;
+    const access = getActiveSession();
+    if (!access || access.server !== serverURL) return;
+    try { cookie = access!.capture(userId).cookie; } catch { return; }
     const open = (response: Notifications.NotificationResponse) => {
       const listId = response.notification.request.content.data?.listId;
       const kind = response.notification.request.content.data?.kind;
@@ -40,12 +44,11 @@ export function usePushNotifications(client: ServerClient, serverURL: string, us
       if (typeof projectId !== "string") return;
       const nextToken = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
       if (disposed) return;
-      const cookie = await client.getCookie();
-      if (!cookie || disposed) return;
+      if (disposed || !access!.canSend(userId)) return;
       const response = await fetch(`${serverURL}/api/push-token`, { method: "PUT", headers: { Cookie: cookie, "Content-Type": "application/json" }, body: JSON.stringify({ token: nextToken }) });
       if (response.ok) {
         token = nextToken;
-        registeredToken = nextToken;
+        registration = { token: nextToken, cookie, server: serverURL };
         if (disposed) void unregisterCurrentPushToken(client, serverURL).catch(() => {});
       }
     };
@@ -53,9 +56,7 @@ export function usePushNotifications(client: ServerClient, serverURL: string, us
     return () => {
       disposed = true;
       responseSubscription.remove();
-      if (token) void client.getCookie().then((cookie) => {
-        if (cookie) return fetch(`${serverURL}/api/push-token`, { method: "DELETE", headers: { Cookie: cookie, "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
-      }).catch(() => {});
+      if (token) void fetch(`${serverURL}/api/push-token`, { method: "DELETE", headers: { Cookie: cookie, "Content-Type": "application/json" }, body: JSON.stringify({ token }) }).catch(() => {});
     };
   }, [client, serverURL, userId]);
 }

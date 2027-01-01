@@ -1,5 +1,5 @@
 import { ScreenTransition } from "../../../shared/ui/ScreenTransition";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActionSheetIOS,
   Alert,
@@ -18,7 +18,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { FormField } from "../../../shared/ui/FormField";
 import { FormSheet } from "../../../shared/ui/FormSheet";
+import { SyncBanner } from "../../../shared/ui/SyncBanner";
 import { PageHeader } from "../../../shared/ui/PageHeader";
+import { getQueueOwner } from "../../../lib/queueAccess";
+import { useMobileSession } from "../../../lib/MobileSessionProvider";
 import { useServer } from "../../../lib/ServerProvider";
 import { useOfflineStatus } from "../../../lib/OfflineDataProvider";
 import { clearOfflineFiles } from "../../../lib/offlineStorage";
@@ -53,30 +56,36 @@ export default function AccountScreen() {
   const { t, i18n } = useTranslation();
   const { client: authClient, url: baseURL } = useServer();
   const queryClient = useQueryClient();
-  const { data: session } = authClient.useSession();
+  const { identity, authenticated, access, signOut: forgetSession } = useMobileSession();
+  const session = identity ? { user: identity } : null;
   const offlineStatus = useOfflineStatus();
   const { pending, discard } = offlineStatus;
   const syncErrorKey = offlineErrorKey(offlineStatus);
+  const signingOut = useRef(false);
   const signOut = async () => {
+    if (signingOut.current) return;
+    signingOut.current = true;
     // The first queue read may still be in progress; absence is not proof that there are no edits.
-    const queue = getActiveQueue();
+    access.suspend(); // Stop new writes before examining/preserving an in-flight queue.
+    const candidate = getActiveQueue();
+    const owner = candidate ? getQueueOwner(candidate) : undefined;
+    const queue = owner?.access === access && owner.userId === identity?.id ? candidate : null;
     const preserveQueue = !queue || queue.shouldPreserveOnSignOut();
     try {
-      await unregisterCurrentPushToken(authClient, baseURL).catch((error) =>
-        console.warn("Push unregistration failed", error),
-      );
-      const result = await authClient.signOut();
-      if (result.error)
-        throw new Error(result.error.message ?? t("account.signOutError"));
+      void unregisterCurrentPushToken(authClient, baseURL).catch(() => {});
       if (pending && !preserveQueue && !(await discard())) return;
+      // Forget local account selection even when the network cannot revoke the server session.
+      // Expo clears the credential cache as sign-out begins; the durable tombstone prevents
+      // a late session response or next startup from silently restoring signed-out local data.
       queryClient.clear();
-      if (session?.user.id) await clearOfflineFiles(baseURL, session.user.id, preserveQueue);
+      if (identity) await clearOfflineFiles(baseURL, identity.id, preserveQueue);
+      await forgetSession();
     } catch (error) {
       Alert.alert(
         t("account.signOutError"),
         errorMessage(error, t("common.retry")),
       );
-    }
+    } finally { signingOut.current = false; }
   };
   const confirmSignOut = () =>
     Alert.alert(
@@ -95,7 +104,7 @@ export default function AccountScreen() {
         },
       ],
     );
-  const apiKeys = useApiKeys(authClient, session?.user.id);
+  const apiKeys = useApiKeys(authClient, authenticated ? identity?.id : undefined);
   const [analyticsEnabled, setAnalyticsEnabled] = useState(false);
   useEffect(() => {
     void loadAnalyticsConsent()
@@ -135,6 +144,7 @@ export default function AccountScreen() {
           style={styles.screen}
           contentContainerStyle={styles.content}
         >
+          <SyncBanner />
           <View style={styles.profile}>
             <View
               style={[styles.avatar, { backgroundColor: colors.accentSoft }]}

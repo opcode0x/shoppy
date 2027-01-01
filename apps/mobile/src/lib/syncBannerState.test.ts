@@ -49,3 +49,22 @@ test("acknowledgement storage failure offers persistence Retry, while uncertaint
   assert.equal(syncing.canResolve, false);
   assert.equal(syncing.canDiscard, false);
 });
+
+
+test("authentication-needed status is visible even online with no pending edits, and cannot retry or discard protected work", async () => {
+  const status: OfflineStatus = { pending: 0, syncing: false, recoveryBlocked: false, localIssue: null, uncertainChange: null, error: null };
+  assert.deepEqual(syncBannerState({ ...status, authenticationRequired: true }, false), { visible: true, attention: true, canRetry: false, canResolve: false, canDiscard: false, showDetails: true });
+  const uncertain = syncBannerState({ ...status, pending: 1, authenticationRequired: true, localIssue: "uncertain", error: "sync.uncertainError" }, true);
+  assert.equal(uncertain.canResolve, false);
+  assert.equal(uncertain.canDiscard, false);
+  assert.equal(syncBannerState({ ...status, pending: 1, authenticationRequired: false }, false).canRetry, true);
+  const i18n = i18next.createInstance();
+  await i18n.init({ resources, fallbackLng: false });
+  for (const lng of ["en", "ru"]) {
+    await i18n.changeLanguage(lng);
+    for (const key of ["sync.authRequired", "sync.authMessage", "signin.resumeHint", "signin.continueOffline", "signin.verifyError", "signin.authBusy", "sync.noSavedLists", "sync.noSavedItems"]) {
+      assert.equal(i18n.exists(key), true);
+      assert.notEqual(i18n.t(key), key);
+    }
+  }
+});

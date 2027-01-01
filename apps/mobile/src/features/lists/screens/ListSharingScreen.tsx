@@ -21,16 +21,18 @@ import { FormField } from "../../../shared/ui/FormField";
 import { FormSheet } from "../../../shared/ui/FormSheet";
 import { PageHeader } from "../../../shared/ui/PageHeader";
 import { api } from "../../../lib/api";
+import { useMobileSession } from "../../../lib/MobileSessionProvider";
 import { useServer } from "../../../lib/ServerProvider";
 import { usePalette } from "../../../shared/design-system/theme";
 
 export default function SharingScreen() {
-  const { client: authClient, url: serverUrl } = useServer();
+  const { url: serverUrl } = useServer();
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = usePalette();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { data: session } = authClient.useSession();
+  const { identity } = useMobileSession();
+  const session = identity ? { user: identity } : null;
   const list = queryClient
     .getQueryData<ShoppingList[]>(["lists"])
     ?.find((entry) => entry.id === id);

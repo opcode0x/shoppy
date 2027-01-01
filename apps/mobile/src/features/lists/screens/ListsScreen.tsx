@@ -23,9 +23,11 @@ import { SyncBanner } from "../../../shared/ui/SyncBanner";
 import { PressScale } from "../../../shared/ui/PressScale";
 import { LIST_ICON_OPTIONS } from "../listIcons";
 import { usePalette } from "../../../shared/design-system/theme";
+import { useMobileSession } from "../../../lib/MobileSessionProvider";
 import { useListCollection } from "../hooks/useListCollection";
 
 export default function ListsScreen() {
+  const { authenticated } = useMobileSession();
   const colors = usePalette();
   const { t, i18n } = useTranslation();
   const {
@@ -227,7 +229,7 @@ export default function ListsScreen() {
             isPending ? (
               <View style={styles.empty}>
                 <Text style={[styles.emptyTitle, { color: colors.ink }]}>
-                  {t("lists.loading")}
+                  {t(authenticated ? "lists.loading" : "sync.noSavedLists")}
                 </Text>
               </View>
             ) : error ? (

@@ -1,3 +1,4 @@
+import { useMobileSession } from "../../../lib/MobileSessionProvider";
 import { ScreenTransition } from "../../../shared/ui/ScreenTransition";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -95,6 +96,7 @@ function AnimatedProgress({
 
 export function ShoppingListView({ archived = false }: { archived?: boolean }) {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { authenticated } = useMobileSession();
   const colors = usePalette();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -581,7 +583,7 @@ export function ShoppingListView({ archived = false }: { archived?: boolean }) {
           </View>
           {isPending ? (
             <Text style={[styles.message, { color: colors.secondary }]}>
-              {t("list.loadingItems")}
+              {t(authenticated ? "list.loadingItems" : "sync.noSavedItems")}
             </Text>
           ) : error && !currentQuery.data ? (
             <View style={[styles.empty, { marginTop: 16 }]}>

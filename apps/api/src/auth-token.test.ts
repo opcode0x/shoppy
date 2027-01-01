@@ -284,6 +284,54 @@ test("OAuth authorization code grants an MCP token for the signed-in Shoppy user
   assert.deepEqual(await callBatch("delete_items", { listId: list.id, itemIds: [batch[0].id, batch[1].id] }), { deleted: 2 });
 });
 
+test("mobile inactivity renews only server-marked sessions while web remains seven days", async () => {
+  const { auth } = await import("./auth.js");
+  const { adapter } = await auth.$context;
+  const day = 24 * 60 * 60 * 1000;
+  await addUser("Mobile Lifetime", "mobile-lifetime@example.test", "a-strong-test-password");
+  const login = async (mobile: boolean) => {
+    const response = await request("/api/auth/sign-in/email", { method: "POST", headers: { "cf-connecting-ip": `127.0.0.${++signInSequence}`, ...(mobile ? { "x-shoppy-client": "mobile" } : {}) }, body: json({ email: "mobile-lifetime@example.test", password: "a-strong-test-password", mobileSession: true }) });
+    assert.equal(response.status, 200);
+    const body = await response.json() as { user: { id: string } };
+    assert.ok(body.user.id);
+    assert.ok(response.headers.getSetCookie().some((cookie) => new RegExp(`max-age=${(mobile ? 90 : 7) * 86400}`, "i").test(cookie)));
+    return response.headers.getSetCookie().map((header) => header.split(";")[0]).join("; ");
+  };
+  const session = async (cookie: string, mobileHeader = false) => {
+    const response = await request("/api/auth/get-session", { headers: { Cookie: cookie, ...(mobileHeader ? { "x-shoppy-client": "mobile" } : {}) } });
+    assert.equal(response.status, 200);
+    return { response, data: await response.json() as { session: { id: string; expiresAt: string; mobileSession: boolean } } | null };
+  };
+  for (const mobile of [false, true, false]) {
+    const cookie = await login(mobile);
+    const first = (await session(cookie)).data!;
+    assert.equal(first.session.mobileSession, mobile);
+    assert.ok(Math.abs(new Date(first.session.expiresAt).getTime() - Date.now() - (mobile ? 90 : 7) * day) < 5000);
+    // Two days since the previous issue/renewal, with a still-valid session.
+    await adapter.update({ model: "session", where: [{ field: "id", value: first.session.id }], update: { expiresAt: new Date(Date.now() + ((mobile ? 90 : 7) - 2) * day), updatedAt: new Date(Date.now() - 2 * day) } });
+    const renewed = await session(cookie, true); // A header cannot upgrade a web session.
+    assert.ok(Math.abs(new Date(renewed.data!.session.expiresAt).getTime() - Date.now() - (mobile ? 90 : 7) * day) < 5000);
+    assert.ok(renewed.response.headers.getSetCookie().some((entry) => new RegExp(`max-age=${(mobile ? 90 : 7) * 86400}`, "i").test(entry)));
+    // Within updateAge, checks preserve the expiry rather than writing on every request.
+    const unchanged = (await session(cookie, true)).data!;
+    assert.equal(unchanged.session.expiresAt, renewed.data!.session.expiresAt);
+    if (mobile) {
+      // A mobile session is still valid after 89 days, including on an auth plugin endpoint.
+      await adapter.update({ model: "session", where: [{ field: "id", value: first.session.id }], update: { expiresAt: new Date(Date.now() + day), updatedAt: new Date(Date.now() - 89 * day) } });
+      assert.equal((await request("/api/auth/api-key/list", { headers: { Cookie: cookie } })).status, 200);
+      assert.ok(Math.abs(new Date((await session(cookie)).data!.session.expiresAt).getTime() - Date.now() - 90 * day) < 5000);
+    }
+    await adapter.update({ model: "session", where: [{ field: "id", value: first.session.id }], update: { expiresAt: new Date(Date.now() - 1000) } });
+    const expired = await session(cookie, true);
+    assert.equal(expired.data, null);
+    assert.ok(expired.response.headers.getSetCookie().some((entry) => /max-age=0/i.test(entry)));
+    assert.equal((await request("/api/lists", { headers: { Cookie: cookie } })).status, 401);
+  }
+  const revoked = await login(true);
+  assert.equal((await request("/api/auth/sign-out", { method: "POST", headers: { Cookie: revoked }, body: "{}" })).status, 200);
+  assert.equal((await session(revoked, true)).data, null);
+});
+
 test("REST batch operations validate all item IDs before changing a list", async () => {
   const cookie = await createUserAndSignIn("Batch User", "batch@example.test", "a-strong-test-password");
   const created = await request("/api/lists", { method: "POST", headers: { Cookie: cookie }, body: json({ name: "Batch list" }) });

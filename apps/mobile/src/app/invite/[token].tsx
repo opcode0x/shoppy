@@ -6,13 +6,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { ShoppingList } from "@shoppy/shared";
 import { api, normalizeServerURL } from "../../lib/api";
+import { useMobileSession } from "../../lib/MobileSessionProvider";
 import { useServer } from "../../lib/ServerProvider";
 import { usePalette } from "../../shared/design-system/theme";
 
 export default function InviteLinkScreen() {
   const { token, server } = useLocalSearchParams<{ token: string; server: string }>();
-  const { client, url, hasServer, changeServer } = useServer();
-  const { data: session } = client.useSession();
+  const { url, hasServer, changeServer } = useServer();
+  const { identity, authenticated } = useMobileSession();
+  const session = identity && authenticated ? { user: identity } : null;
   const queryClient = useQueryClient();
   const { t } = useTranslation();
   const colors = usePalette();
@@ -32,7 +34,6 @@ export default function InviteLinkScreen() {
     setPending(true);
     try {
       await changeServer(invitedServer);
-      queryClient.clear();
       router.replace({ pathname: "/invite/[token]", params: { token: token!, server: invitedServer } });
     }
     catch (error) { Alert.alert(t("signin.serverUnavailable"), error instanceof Error ? error.message : t("common.retry")); }
